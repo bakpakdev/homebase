@@ -44,6 +44,8 @@ export interface Settings {
   /** The cards on Home, in order. Width is out of 12. */
   sections: Card[];
   home: number;
+  /** Which settings the version that saved this knew. */
+  format: number;
   /** What you changed about a project, by its key. */
   projects: Record<string, { name?: string; pinned?: boolean; hidden?: boolean }>;
   /** Your own sections in the sidebar. A project or claude.ai project is in one at most. */
@@ -98,6 +100,8 @@ const CARDS: Card[] = (
 ).map(([id, width, shown]) => ({ id, shown, width }));
 /** Raise this when the cards change so much that a saved arrangement no longer fits. */
 const HOME = 3;
+/** Raise this when there is a new kind of setting. */
+const FORMAT = 1;
 
 const defaults: Settings = {
   updatedAt: 0,
@@ -109,6 +113,7 @@ const defaults: Settings = {
   compact: false,
   sections: CARDS,
   home: HOME,
+  format: FORMAT,
   projects: {},
   groups: [],
   pinnedThreads: [],
@@ -213,6 +218,7 @@ export function cleanSettings(input: Partial<Settings>, base: Settings): Setting
     compact: typeof input.compact === "boolean" ? input.compact : base.compact,
     sections: cleanCards(Array.isArray(input.sections) ? input.sections : base.sections),
     home: HOME,
+    format: FORMAT,
     projects,
     groups,
     pinnedThreads: (Array.isArray(input.pinnedThreads) ? input.pinnedThreads : base.pinnedThreads)
@@ -239,6 +245,8 @@ if (stored.home === 2)
   // Home lost its lists of threads and projects. Everything else stays where you put it.
   stored.sections = stored.sections?.map((card) => (["threads", "projects", "claude"].includes(card.id) ? { ...card, shown: false } : card.id === "team" && card.width === 5 ? { ...card, width: 8 } : card));
 else if (stored.home !== HOME) delete stored.sections;
+// The version before this one may have dropped a new setting from the other computer. A little older, it is fetched again.
+if (stored.updatedAt && (stored.format ?? 0) < FORMAT) stored.updatedAt -= 1;
 export let settings: Settings = cleanSettings(stored, defaults);
 export function saveSettings(next: Settings): void {
   settings = next;

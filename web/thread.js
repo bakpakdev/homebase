@@ -155,7 +155,7 @@ export function Composer({ app, thread, fresh, project, provider: wanted, first 
     </form>`;
 }
 
-function Row({ item }) {
+export function Row({ item }) {
   if (item.kind === "user") return html`<div class="said">${item.text}</div>`;
   if (item.kind === "text") return html`<${Markdown} text=${item.text} />`;
   if (item.kind === "note") return html`<p class="note">${item.text}</p>`;
@@ -165,26 +165,20 @@ function Row({ item }) {
 /** What was on screen before switching tabs, so coming back is instant. */
 const seen = new Map();
 
-export function ThreadView({ app, host, id, provider, thread }) {
+/** One conversation, kept up to date while it runs. */
+export function useConversation(app, { host, id, provider, thread }) {
   const [items, setItems] = useState(seen.get(id) ?? null);
   useEffect(() => {
-    if (!items) return;
+    if (!items || !id) return;
     seen.delete(id);
     seen.set(id, items);
     if (seen.size > 20) seen.delete(seen.keys().next().value);
   }, [items]);
   const [live, setLive] = useState({ state: "idle", request: null });
   const [problem, setProblem] = useState("");
-  const [memory, setMemory] = useState(null);
-  const [limit, setLimit] = useState(150);
-  const end = useRef(null);
-  const page = useRef(null);
-  const stick = useRef(true);
-  const target = host === app.me.id ? undefined : host;
-
   const load = async () => {
     try {
-      const data = await api(`/api/thread?provider=${provider}&id=${id}`, undefined, target);
+      const data = await api(`/api/thread?provider=${provider}&id=${id}`, undefined, host === app.me.id ? undefined : host);
       setItems(data.items);
       setLive({ state: data.state, request: data.request });
       setProblem("");
@@ -192,7 +186,7 @@ export function ThreadView({ app, host, id, provider, thread }) {
   };
   // Also runs when the desktop app adds to this thread.
   const changed = thread?.elsewhere || live.state === "idle" ? thread?.lastActivityAt : "";
-  useEffect(() => { load(); }, [id, changed]);
+  useEffect(() => { if (id) load(); else { setItems(null); setLive({ state: "idle", request: null }); setProblem(""); } }, [id, changed]);
 
   useEvents((event) => {
     if (event.id !== id || (event.host ?? app.me.id) !== host) return;
@@ -205,6 +199,17 @@ export function ThreadView({ app, host, id, provider, thread }) {
       });
     if (event.type === "delta") setItems((old) => (old ?? []).map((item) => (item.id === event.itemId ? { ...item, text: item.text + event.text } : item)));
   });
+  return { items, live, problem };
+}
+
+export function ThreadView({ app, host, id, provider, thread }) {
+  const { items, live, problem } = useConversation(app, { host, id, provider, thread });
+  const [memory, setMemory] = useState(null);
+  const [limit, setLimit] = useState(150);
+  const end = useRef(null);
+  const page = useRef(null);
+  const stick = useRef(true);
+  const target = host === app.me.id ? undefined : host;
   useEffect(() => { if (stick.current) end.current?.scrollIntoView({ block: "end" }); }, [items, live]);
 
   const running = live.state === "working" || live.state === "needs";

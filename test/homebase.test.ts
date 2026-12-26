@@ -18,6 +18,7 @@ const { originOf, projectOf, remoteKey } = await import("../server/projects.ts")
 const { isTailscale, peerUrl } = await import("../server/peers.ts");
 const { freePath, safeName } = await import("../server/files.ts");
 const { eventDetails, eventsBetween } = await import("../server/calendar.ts");
+const { justReads } = await import("../server/claude.ts");
 const { cleanMail } = await import("../server/mail.ts");
 const { fetchProceeds } = await import("../server/superwall.ts");
 const { readItem, readLines } = await import("../server/codex.ts");
@@ -180,13 +181,32 @@ test("a section says its important emails first, then the next meeting", () => {
   const [one, two] = [{ from: "Sam" }, { from: "Kim" }];
   const event = { title: "Launch call", start: "2026-05-06T13:30:00", end: "2026-05-06T14:00:00", allDay: false };
   assert.deepEqual(board.brief([], [event], now, () => "1:30 PM", [one, two]), ["Two important emails, the newest from Sam.", "Launch call is on Wednesday at 1:30 PM."]);
-  assert.deepEqual(board.brief([{ state: "failed", title: "Fix login" }], [], now, String, [one]), ["Fix login stopped before it finished.", "Sam sent you an important email."]);
+  assert.deepEqual(board.brief([{ state: "failed", title: "Fix login", project: { key: "p" } }], [], now, String, [one]), ["Fix login stopped before it finished.", "Sam sent you an important email."]);
   assert.deepEqual(board.comingUp([{ ...event, start: "2026-05-14T09:00:00", end: "2026-05-14T10:00:00" }, event], now), [event]);
+});
+
+test("Home lists everything new once, by section", () => {
+  const now = new Date("2026-05-04T10:00:00");
+  const thread = (id: string, key: string, state = "idle", lastActivityAt = "2026-05-04T09:00:00") => ({ id, state, lastActivityAt, project: { key } });
+  const app = {
+    threads: [thread("1", "p"), thread("2", "p", "needs"), thread("3", "q"), thread("4", "q", "idle", "2026-04-01T09:00:00"), thread("5", "name:homebase assistant")],
+    settings: { groups: [{ id: "a", name: "Pop up", projects: ["p"] }, { id: "b", name: "Empty", projects: [] }] },
+    mail: [{ id: "m1", section: "a" }, { id: "m1", section: "home" }, { id: "m2", section: "home" }], events: [],
+    me: { proceeds: { periods: { month: { apps: [{ id: "1", name: "Popup" }, { id: "2", name: "Other" }] } } } },
+  };
+  const { parts } = board.updates(app, now);
+  const ids = (list: { id: string }[]) => list.map((item) => item.id).join();
+  assert.deepEqual(parts.map((part: any) => [part.name, ids(part.threads), ids(part.apps), ids(part.mail)]), [["Pop up", "2,1", "1", "m1"], ["Everything else", "3", "2", "m2"]]);
+});
+
+test("the assistant may look without asking, and nothing else", () => {
+  for (const name of ["WebSearch", "mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail_4d5e8407__get_thread", "mcp__claude_ai_Google_Calendar__list_events"]) assert.equal(justReads(name), true, name);
+  for (const name of ["Bash", "Write", "WebFetch", "mcp__claude_ai_Gmail__send_message", "mcp__claude_ai_Gmail__trash_thread", "mcp__claude_ai_Stripe__get_balance_summary", "mcp__evil_claude_ai_Gmail__get_thread", "mcp__claude_ai_Google_Calendar__delete_event"]) assert.equal(justReads(name), false, name);
 });
 
 test("only well-formed emails for a known section are kept", () => {
   const good = { section: "a", thread: "19abc123def", from: "Sam", line: "Sam  approved\nthe plan", at: "2026-05-04T10:00:00Z", to: "me@example.com" };
-  const list = cleanMail({ emails: [good, { ...good, section: "b" }, { ...good, thread: "x/../y?z" }, { ...good, at: "soon" }, { ...good, to: "a@b.c&evil=1" }, good, good] }, ["a"]);
+  const list = cleanMail({ emails: [good, { ...good, section: "b" }, { ...good, thread: "x/../y?z" }, { ...good, at: "soon" }, { ...good, to: "a@b.c&evil=1" }, { ...good, newestIsMine: true }, good, good] }, ["a"]);
   assert.equal(list.length, 3);
   assert.deepEqual(list[0], { id: "19abc123def", section: "a", from: "Sam", line: "Sam approved the plan", at: "2026-05-04T10:00:00.000Z", url: "https://mail.google.com/mail/?authuser=me%40example.com#all/19abc123def" });
   assert.equal(list[1]!.url, "https://mail.google.com/mail/#all/19abc123def");

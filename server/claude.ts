@@ -134,6 +134,10 @@ async function readMeters(turn: Query): Promise<void> {
   );
 }
 
+/** What the assistant on Home may do without asking: search the web, and look in your mail, calendar and Drive. Sending or changing anything still asks. */
+export const justReads = (name: string) =>
+  name === "WebSearch" || /^mcp__claude_ai_(Gmail|Google_Calendar|Google_Drive)(_[0-9a-f]+)?__(search|list|get|read)_[a-z_]+$/.test(name);
+
 const withFiles = (options: SendOptions) =>
   options.files.length ? `${options.text}\n\nFiles for you:\n${options.files.join("\n")}` : options.text;
 
@@ -176,7 +180,7 @@ export async function sendClaude(options: SendOptions): Promise<string> {
       ...(options.model ? { model: options.model } : {}),
       ...(tool ? { pathToClaudeCodeExecutable: tool } : {}),
       permissionMode: options.mode === "edits" ? "acceptEdits" : options.mode === "plan" ? "plan" : "default",
-      systemPrompt: { type: "preset", preset: "claude_code" },
+      systemPrompt: { type: "preset", preset: "claude_code", ...(options.about ? { append: options.about } : {}) },
       settingSources: ["user", "project", "local"],
       additionalDirectories: [FILES],
       includePartialMessages: true,
@@ -184,6 +188,7 @@ export async function sendClaude(options: SendOptions): Promise<string> {
       abortController: stop,
       stderr: (chunk) => (errors = (errors + chunk).slice(-2000)),
       canUseTool: async (name, input, { signal }) => {
+        if (options.about && justReads(name)) return { behavior: "allow", updatedInput: input };
         const question = name === "AskUserQuestion" ? (input.questions as Block[] | undefined) : undefined;
         const request: Request = question
           ? {

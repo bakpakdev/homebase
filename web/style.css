@@ -177,6 +177,11 @@ kbd { padding: 2px 8px; border-radius: 8px; background: var(--hover); color: var
 .brief header { display: flex; align-items: center; gap: 12px; } .brief header small { display: block; }
 .brief > p { font-size: 2em; line-height: 1.35; letter-spacing: -0.02em; color: var(--mute); text-wrap: pretty; overflow-wrap: anywhere; } .brief > p b { font-weight: 400; color: var(--text); }
 .news { display: grid; gap: 2px; margin: 0 -12px; } .news li { display: flex; align-items: center; gap: 8px; } .news li.row { gap: 12px; } .news li > .row { flex: 1; } .news .row { min-width: 0; } .news .title { white-space: normal; } .news .button { min-height: 32px; margin-right: 12px; }
+.brief header .button { margin-left: auto; }
+.assistant { display: grid; gap: 12px; margin-top: auto; } .assistant form { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 20px; border-radius: 999px; background: var(--raise); } .assistant form:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
+.assistant input { flex: 1; min-width: 0; min-height: 40px; padding: 0; border: 0; background: none; outline: none; } .assistant form .button.square { border-radius: 50%; }
+.talk { padding: 8px 8px 16px 20px; border-radius: 24px; background: var(--raise); } .talk header { gap: 4px; } .talk .log { max-height: 320px; overflow-y: auto; padding-right: 12px; }
+.updates { display: grid; gap: 24px; } .updates h3 a { display: inline-flex; align-items: center; gap: 8px; } .updates .news { margin-top: 4px; } .spot-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
 .brief footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; } .brief footer .on { flex: 1; justify-content: flex-end; min-width: 160px; }
 
 .clear { flex: 1; display: grid; place-content: center; justify-items: center; gap: 4px; text-align: center; padding: 16px; } .clear .icon { color: var(--ink); } .clear .muted { max-width: 32ch; }

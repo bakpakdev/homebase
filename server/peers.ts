@@ -85,6 +85,8 @@ export async function joinAccount(input: { url: string; username: string; passwo
 
 export function takeSettings(next: Settings | undefined): void {
   if (!next || !(next.updatedAt > settings.updatedAt)) return;
+  // A computer that still has an older version leaves out settings it does not know.
+  if ((next.format ?? 0) < settings.format) return;
   saveSettings(cleanSettings(next, settings));
   emit({ type: "settings" });
 }

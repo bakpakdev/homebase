@@ -13,6 +13,8 @@ One place for Claude and Codex on all your computers. Your threads, projects, fi
 - **Calendar**: your Google Calendar by week or month, read only. Press an event for its meeting link, guests, place, files and notes.
 - **Files**: anything you download from either page lands on a shelf. Drag it into the other one, or into a thread.
 - **Two computers**: threads and memory copy across by themselves when both computers use the same Claude or Codex account. A thread is only ever added or extended. Nothing is deleted.
+- **Your assistant**: ask it anything on Home and the answer shows right there. It knows your meetings, emails, apps and threads, and can look in your Gmail, Calendar and Drive or search the web. It asks before it sends or changes anything.
+- **See more**: everything new for all your sections and apps in one list.
 - **Important emails**: turn it on for a section, and its top card says who wrote back and what they want, next to your next meetings. Claude looks through the Gmail connected to your Claude account every half hour. It can only read.
 - **Proceeds**: how your apps are doing at a glance, and what they earned, from [Superwall](https://superwall.com), on a page with a chart, each app and the latest sales. Sign in with Superwall in your browser, or use a key. Homebase only reads.
 - **Home**: cards you can drag, resize, rename and hide. Change the name, colors, font and text size.

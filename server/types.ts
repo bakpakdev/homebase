@@ -55,6 +55,8 @@ export interface SendOptions {
   model: string;
   /** Full paths of files from the shelf. */
   files: string[];
+  /** For the assistant on Home: who it is and what Homebase knows right now. */
+  about?: string;
 }
 
 export interface CalendarEvent {

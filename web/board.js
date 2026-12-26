@@ -249,9 +249,35 @@ export const daysAhead = (event, now) => Math.round((midnight(new Date(event.sta
 export const comingUp = (events, now) =>
   events.filter((event) => !event.allDay && new Date(event.end) > now && daysAhead(event, now) < 7).sort((a, b) => a.start.localeCompare(b.start));
 
+/** Chats with the assistant on Home are not work to keep an eye on. */
+export const isWork = (thread) => thread.project.key !== "name:homebase assistant";
+export const isWaiting = (thread) => thread.state === "needs" || thread.state === "failed";
+
+/** Everything new, by section: for "See more" on Home. Meetings are for all of them together. */
+export function updates(app, now) {
+  const threads = app.threads.filter((thread) => isWork(thread) && (thread.state !== "idle" || now - new Date(thread.lastActivityAt) < 2 * 86_400_000));
+  const apps = app.me.proceeds.periods?.month.apps ?? [];
+  const taken = { projects: new Set(), apps: new Set(), mail: new Set() };
+  const part = (id, name, mine, own, letters) => ({
+    id, name, apps: own, mail: letters,
+    threads: mine.toSorted((a, b) => Number(isWaiting(b)) - Number(isWaiting(a))),
+  });
+  const parts = app.settings.groups.map((group) => {
+    const ids = earnersOf(group, apps);
+    const letters = app.mail.filter((item) => item.section === group.id);
+    group.projects.forEach((key) => taken.projects.add(key));
+    ids.forEach((id) => taken.apps.add(id));
+    letters.forEach((item) => taken.mail.add(item.id));
+    return part(group.id, group.name, threads.filter((thread) => group.projects.includes(thread.project.key)), apps.filter((item) => ids.includes(item.id)), letters);
+  });
+  parts.push(part("", "Everything else", threads.filter((thread) => !taken.projects.has(thread.project.key)), apps.filter((item) => !taken.apps.has(item.id)), app.mail.filter((item) => item.section === "home" && !taken.mail.has(item.id))));
+  return { meetings: comingUp(app.events, now), parts: parts.filter((item) => item.apps.length + item.mail.length + item.threads.length) };
+}
+
 /** The day in a few short sentences, only from what is known. The first is what matters most. */
-export function brief(threads, events, now, clock, mail = []) {
-  const waits = threads.filter((thread) => thread.state === "needs" || thread.state === "failed");
+export function brief(all, events, now, clock, mail = []) {
+  const threads = all.filter(isWork);
+  const waits = threads.filter(isWaiting);
   const busy = threads.filter((thread) => thread.state === "working");
   const next = events.find((event) => !event.allDay && new Date(event.end) > now);
   const letters = mail.length > 1 ? `${big(word(mail.length))} important emails, the newest from ${mail[0].from}` : `${mail[0]?.from} sent you an important email`;
