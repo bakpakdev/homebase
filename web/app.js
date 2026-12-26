@@ -7,6 +7,7 @@ import { CalendarView } from "/calendar.js";
 import { ProjectView } from "/project.js";
 import { FilesView, Shelf } from "/files.js";
 import { SectionList, SectionPopup, SectionView, TabStrip, useTabs } from "/sections.js";
+import { Finder } from "/find.js";
 import { Setup, setupSteps } from "/setup.js";
 import { Customize } from "/customize.js";
 
@@ -122,6 +123,16 @@ function Shell({ onSignOut }) {
     return () => { removeEventListener("hashchange", onHash); source.close(); };
   }, []);
 
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key.toLowerCase() !== "k" || !(event.ctrlKey || event.metaKey) || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      setPopup("find");
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+
   const seen = state?.settings.setupSeen;
   useEffect(() => {
     if (seen !== false) return;
@@ -159,7 +170,7 @@ function Shell({ onSignOut }) {
     openPin: (pin) => (desktop ? go("claude", pin.url) : window.open(pin.url, "_blank", "noopener")),
   };
   const left = setupSteps(app).filter((step) => !step.done).length;
-  const waiting = app.threads.filter((thread) => thread.state === "needs").length;
+  const waiting = app.threads.filter((thread) => thread.state === "needs" || thread.state === "failed").length;
 
   const link = (name, icon, label, extra) => html`
     <a href=${`#/${name}`} class="nav" aria-current=${place.name === name ? "page" : null}>
@@ -210,6 +221,7 @@ function Shell({ onSignOut }) {
       </div>
       ${popup === "setup" && html`<${Setup} app=${app} onClose=${() => setPopup(null)} />`}
       ${(popup === "section" || popup?.section) && html`<${SectionPopup} app=${app} id=${popup.section} onClose=${() => setPopup(null)} />`}
+      ${popup === "find" && html`<${Finder} app=${app} onClose=${() => setPopup(null)} />`}
       ${popup === "customize" && html`<${Customize} app=${app} onClose=${() => setPopup(null)} onSignOut=${onSignOut} />`}
     </div>`;
 }

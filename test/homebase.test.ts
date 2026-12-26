@@ -92,7 +92,7 @@ test("accounts: the right password works, wrong ones run out", async () => {
 
 test("settings keep only known values", () => {
   const next = store.cleanSettings(
-    { accent: "red;}", size: 900, pins: [{ name: "x", url: "https://evil.example" }], sections: [{ id: "usage", shown: false, width: 5 }] },
+    { accent: "red;}", size: 900, pins: [{ name: "x", url: "https://evil.example" }], sections: [{ id: "usage", shown: false, width: 3 }] },
     store.settings,
   );
   assert.equal(next.accent, store.settings.accent);
@@ -146,6 +146,20 @@ test("a thread on two computers shows once, with the busy copy first", () => {
   assert.equal(list[0].host, "pc");
   assert.deepEqual(list[0].places, ["Desktop", "MacBook"]);
   assert.equal(board.groupProjects(list, { k: { name: "Mine" } })[0].name, "Mine");
+});
+
+test("Home sums up the day from what is really there", () => {
+  const now = new Date("2026-05-04T10:00:00");
+  const thread = (state: string, title = "Fix login", provider = "claude") => ({ state, title, provider, lastActivityAt: now.toISOString(), project: { name: "app" } });
+  const event = { title: "Design review", start: "2026-05-04T13:30:00", end: "2026-05-04T14:00:00", allDay: false };
+  const at = () => "1:30 PM";
+  assert.deepEqual(board.brief([], [], now, at), ["Nothing is waiting for you."]);
+  assert.deepEqual(board.brief([thread("needs"), thread("working", "x", "codex")], [event], now, at), [
+    "Fix login is waiting for your answer.", "Codex is working on one thread.", "Design review is at 1:30 PM.",
+  ]);
+  assert.deepEqual(board.brief([thread("needs"), thread("failed"), thread("working"), thread("working", "y", "codex")], [], now, at), [
+    "Two threads need you.", "Claude and Codex are working on two threads.",
+  ]);
 });
 
 test("repeating events are expanded", () => {

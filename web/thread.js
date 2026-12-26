@@ -58,6 +58,11 @@ export function Ask({ thread, request }) {
 
 const MODES = { ask: "Ask before changes", edits: "Allow file edits", plan: "Plan only" };
 const drafts = new Map();
+/** Puts words in the box of a new thread, also when it is already open. */
+export function draft(text) {
+  drafts.set("new:", text);
+  dispatchEvent(new CustomEvent("draft", { detail: text }));
+}
 
 /** Copies a shelf file to the other computer, for a thread that runs there. */
 async function lend(name, host) {
@@ -93,6 +98,12 @@ export function Composer({ app, thread, fresh, project, provider: wanted, first 
     drafts.set(key, text);
     if (box.current) { box.current.style.height = "auto"; box.current.style.height = `${Math.min(box.current.scrollHeight, 280)}px`; }
   }, [text]);
+  useEffect(() => {
+    if (key !== "new:") return;
+    const take = (event) => setText(event.detail);
+    addEventListener("draft", take);
+    return () => removeEventListener("draft", take);
+  }, [key]);
   const add = (list) => setNames((old) => [...new Set([...old, ...list])]);
 
   const send = async () => {

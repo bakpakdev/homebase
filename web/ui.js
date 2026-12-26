@@ -47,6 +47,8 @@ const PATHS = {
   send: "M12 19V5M6 11l6-6 6 6",
   stop: "M7 7h10v10H7z",
   pin: "M9 3h6l-1 7 4 4H6l4-4zM12 14v7",
+  terminal: "M4 6l6 6-6 6M12 18h8",
+  moon: "M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z",
   layers: "M12 3 3 8l9 5 9-5zM3 13l9 5 9-5",
   grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
   arrow: "M7 17 17 7M9 7h8v8",
@@ -71,6 +73,10 @@ export const Button = ({ children, primary, quiet, icon, label, ...rest }) => ht
 
 export const Mark = ({ provider }) =>
   html`<span class="mark">${provider === "claude" ? "Claude" : "Codex"}</span>`;
+
+/** A round badge in the assistant's own color, the same one everywhere. */
+export const Disc = ({ provider, size = 32 }) => html`
+  <span class="disc" data-provider=${provider} style=${{ width: `${size}px`, height: `${size}px` }}><${Icon} name=${provider === "claude" ? "chat" : "terminal"} size=${size / 2} /></span>`;
 
 export const STATES = { working: "Working", needs: "Needs you", failed: "Stopped", idle: "" };
 export const State = ({ state }) =>
@@ -107,7 +113,7 @@ export const copy = (text) =>
 // ---- Popups
 
 let openPopups = 0;
-export function Popup({ title, onClose, children, wide }) {
+export function Popup({ title, onClose, children, wide, bare }) {
   const ref = useRef(null);
   useEffect(() => {
     const box = ref.current;
@@ -122,11 +128,11 @@ export function Popup({ title, onClose, children, wide }) {
     };
   }, []);
   return html`
-    <dialog ref=${ref} class=${wide ? "wide" : ""} aria-label=${title}
+    <dialog ref=${ref} class=${wide ? "wide" : bare ? "bare" : ""} aria-label=${title}
       onCancel=${(event) => { event.preventDefault(); onClose(); }}
       onClick=${(event) => event.target === ref.current && onClose()}>
       <div class="popup">
-        <header><h2>${title}</h2><${Button} quiet icon="close" label="Close" onClick=${onClose} /></header>
+        ${!bare && html`<header><h2>${title}</h2><${Button} quiet icon="close" label="Close" onClick=${onClose} /></header>`}
         ${children}
       </div>
     </dialog>`;

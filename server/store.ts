@@ -43,6 +43,7 @@ export interface Settings {
   compact: boolean;
   /** The cards on Home, in order. Width is out of 12. */
   sections: Card[];
+  home: number;
   /** What you changed about a project, by its key. */
   projects: Record<string, { name?: string; pinned?: boolean; hidden?: boolean }>;
   /** Your own sections in the sidebar. A project or claude.ai project is in one at most. */
@@ -60,18 +61,22 @@ interface Card {
 }
 const CARDS: Card[] = (
   [
-    ["day", 12],
-    ["attention", 12],
-    ["threads", 8],
-    ["calendar", 4],
-    ["start", 8],
-    ["usage", 4],
-    ["projects", 6],
-    ["claude", 6],
-    ["files", 6],
-    ["computers", 6],
+    ["brief", 8, true],
+    ["attention", 4, true],
+    ["usage", 5, true],
+    ["day", 7, true],
+    ["threads", 7, true],
+    ["team", 5, true],
+    ["projects", 4, true],
+    ["claude", 4, true],
+    ["files", 4, true],
+    ["start", 8, false],
+    ["calendar", 4, false],
+    ["computers", 4, false],
   ] as const
-).map(([id, width]) => ({ id, shown: true, width }));
+).map(([id, width, shown]) => ({ id, shown, width }));
+/** Raise this when the cards change so much that a saved arrangement no longer fits. */
+const HOME = 2;
 
 const defaults: Settings = {
   updatedAt: 0,
@@ -82,6 +87,7 @@ const defaults: Settings = {
   size: 14,
   compact: false,
   sections: CARDS,
+  home: HOME,
   projects: {},
   groups: [],
   pinnedThreads: [],
@@ -134,7 +140,7 @@ const text = (value: unknown, max: number, fallback: string) =>
 export function cleanSettings(input: Partial<Settings>, base: Settings): Settings {
   const cards = (Array.isArray(input.sections) ? input.sections : base.sections)
     .filter((item, at, all) => CARDS.some((card) => card.id === item?.id) && all.findIndex((x) => x.id === item.id) === at)
-    .map((item) => ({ id: item.id, shown: item.shown !== false, width: [4, 6, 8, 12].includes(item.width) ? item.width : 6 }));
+    .map((item) => ({ id: item.id, shown: item.shown !== false, width: [4, 5, 6, 7, 8, 12].includes(item.width) ? item.width : 6 }));
   const projects = Object.fromEntries(
     Object.entries(input.projects ?? base.projects)
       .slice(0, 500)
@@ -168,6 +174,7 @@ export function cleanSettings(input: Partial<Settings>, base: Settings): Setting
     size: size >= 12 && size <= 20 ? size : base.size,
     compact: typeof input.compact === "boolean" ? input.compact : base.compact,
     sections: [...cards, ...CARDS.filter((card) => !cards.some((item) => item.id === card.id))],
+    home: HOME,
     projects,
     groups,
     pinnedThreads: (Array.isArray(input.pinnedThreads) ? input.pinnedThreads : base.pinnedThreads)
@@ -188,7 +195,9 @@ export function isClaudeUrl(value: unknown): value is string {
   }
 }
 
-export let settings: Settings = cleanSettings(readJson<Partial<Settings>>("settings.json") ?? {}, defaults);
+const stored = readJson<Partial<Settings>>("settings.json") ?? {};
+if (stored.home !== HOME) delete stored.sections;
+export let settings: Settings = cleanSettings(stored, defaults);
 export function saveSettings(next: Settings): void {
   settings = next;
   writeJson("settings.json", settings);

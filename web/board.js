@@ -108,3 +108,28 @@ export function moveTab(tabs, id, before) {
   const list = tabs.list.toSpliced(from, 1);
   return { ...tabs, list: list.toSpliced(to, 0, tabs.list[from]) };
 }
+
+// ---- Home
+
+const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+const word = (n) => WORDS[n] ?? String(n);
+const big = (text) => text[0].toUpperCase() + text.slice(1);
+
+/** The day in up to three short sentences, only from what is known. The first is what matters most. */
+export function brief(threads, events, now, clock) {
+  const waits = threads.filter((thread) => thread.state === "needs" || thread.state === "failed");
+  const busy = threads.filter((thread) => thread.state === "working");
+  const next = events.find((event) => !event.allDay && new Date(event.end) > now);
+  const lines = [
+    waits.length > 1 ? `${big(word(waits.length))} threads need you.`
+    : waits.length ? `${waits[0].title} ${waits[0].state === "needs" ? "is waiting for your answer" : "stopped before it finished"}.`
+    : "Nothing is waiting for you.",
+  ];
+  if (busy.length) {
+    const who = [...new Set(busy.map((thread) => thread.provider))].sort().map(big);
+    lines.push(`${who.join(" and ")} ${who.length > 1 ? "are" : "is"} working on ${word(busy.length)} ${busy.length > 1 ? "threads" : "thread"}.`);
+  }
+  if (next) lines.push(`${next.title} ${new Date(next.start) <= now ? "is on now" : `is at ${clock(next.start)}`}.`);
+  else if (!busy.length && threads.length) lines.push(`You were last on ${threads[0].title}.`);
+  return lines;
+}
