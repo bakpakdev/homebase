@@ -6,6 +6,7 @@ One place for Claude and Codex on all your computers. Your threads, projects, fi
 
 ## What it does
 
+- **Tabs and sections**: every thread, project and page opens in a tab. Make sections in the sidebar for the things you work on; each keeps its own projects and tabs.
 - **Threads**: shows the Claude and Codex threads saved on your computers and carries them on, with the same history the desktop apps use. Allow or deny what they want to do, and see when subagents are working.
 - **Your accounts**: the real Claude and Codex pages in one window, side by side.
 - **Files**: anything you download from either page lands on a shelf. Drag it into the other one, or into a thread.

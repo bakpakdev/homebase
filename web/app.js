@@ -1,11 +1,12 @@
 // The frame around every screen: sign-in, the sidebar, and which screen is open.
-import { api, attempt, Button, count, desktop, Icon, html, render, State, toast, Toasts, useEffect, useRef, useState } from "/ui.js";
-import { groupProjects, mergeEvents, mergeThreads } from "/board.js";
+import { api, attempt, Button, desktop, html, Icon, render, Toasts, useEffect, useRef, useState } from "/ui.js";
+import { groupProjects, mergeEvents, mergeThreads, readHash } from "/board.js";
 import { Home } from "/home.js";
 import { NewThread, ThreadList, ThreadView } from "/thread.js";
 import { CalendarView } from "/calendar.js";
 import { ProjectView } from "/project.js";
 import { FilesView, Shelf } from "/files.js";
+import { SectionList, SectionPopup, SectionView, TabStrip, useTabs } from "/sections.js";
 import { Setup, setupSteps } from "/setup.js";
 import { Customize } from "/customize.js";
 
@@ -65,10 +66,7 @@ function SignIn({ hello, onDone }) {
     </main>`;
 }
 
-const readPlace = () => {
-  const [name = "home", ...rest] = location.hash.slice(2).split("/").map(decodeURIComponent);
-  return { name: name || "home", args: rest };
-};
+const readPlace = () => readHash(location.hash);
 export const go = (...parts) => (location.hash = `/${parts.map(encodeURIComponent).join("/")}`);
 
 /** Live events from the server, handed to whichever screens asked. */
@@ -86,7 +84,7 @@ export function useEvents(handler) {
 function Shell({ onSignOut }) {
   const [state, setState] = useState(null);
   const [files, setFiles] = useState([]);
-  const [place, setPlace] = useState(readPlace);
+  const [address, setAddress] = useState(readPlace);
   const [popup, setPopup] = useState(null);
   const [menu, setMenu] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -104,7 +102,7 @@ function Shell({ onSignOut }) {
   const loadFiles = () => api("/api/files").then((data) => setFiles(data.files), () => {});
 
   useEffect(() => {
-    const onHash = () => { setPlace(readPlace()); setMenu(false); };
+    const onHash = () => { setAddress(readPlace()); setMenu(false); };
     addEventListener("hashchange", onHash);
     let timer = null;
     const soon = () => (timer ??= setTimeout(() => { timer = null; load(); }, 150));
@@ -131,13 +129,15 @@ function Shell({ onSignOut }) {
     attempt(() => api("/api/settings", { setupSeen: true }));
   }, [seen]);
 
+  const settings = state?.settings;
+  const hosts = state?.hosts;
+  const threads = state ? mergeThreads(hosts, settings.pinnedThreads) : [];
+  const tabs = useTabs(state && { groups: settings.groups, threads });
+  const place = tabs.active ? readHash(tabs.active.hash) : address;
   const web = ["claude", "codex", "both"].includes(place.name);
   useEffect(() => { if (!web) desktop?.show([]); }, [web]);
-
   if (!state) return html`<main class="gate"><p class="muted">Opening</p></main>`;
 
-  const { settings, hosts } = state;
-  const threads = mergeThreads(hosts, settings.pinnedThreads);
   const all = groupProjects(threads, settings.projects);
   const visible = new Set(all.filter((project) => !project.hidden).map((project) => project.key));
   const mine = hosts[0];
@@ -146,6 +146,8 @@ function Shell({ onSignOut }) {
     threads: threads.filter((thread) => visible.has(thread.project.key)),
     projects: all.filter((project) => !project.hidden),
     allProjects: all,
+    allThreads: threads,
+    section: settings.groups.find((group) => group.id === tabs.section) ?? null,
     events: mergeEvents(hosts),
     popup: setPopup,
     save: async (change) => {
@@ -173,7 +175,8 @@ function Shell({ onSignOut }) {
   else if (place.name === "calendar") screen = html`<${CalendarView} app=${app} />`;
   else if (place.name === "project") screen = html`<${ProjectView} key=${args[0]} app=${app} id=${args[0]} />`;
   else if (place.name === "files") screen = html`<${FilesView} app=${app} />`;
-  else if (web) screen = html`<${WebPages} app=${app} which=${place.name} url=${args[0]} />`;
+  else if (place.name === "section" && app.section) screen = html`<${SectionView} key=${app.section.id} app=${app} />`;
+  else if (web) screen = tabs.active && html`<${WebPages} key=${tabs.active.id} app=${app} which=${place.name} tab=${tabs.active} url=${tabs.active.url || args[0]} />`;
   else screen = html`<${Home} app=${app} />`;
 
   return html`
@@ -193,14 +196,7 @@ function Shell({ onSignOut }) {
           ${link("codex", "arrow", "Codex")}
           ${desktop && link("both", "columns", "Side by side")}
         </div>
-        <div class="navs grow">
-          <h3>Projects</h3>
-          ${app.projects.slice(0, 12).map((project) => html`
-            <a class="nav" key=${project.key} href=${`#/project/${encodeURIComponent(project.key)}`}
-              aria-current=${place.name === "project" && args[0] === project.key ? "page" : null}>
-              <${Icon} name=${project.pinned ? "pin" : "folder"} /><span>${project.name}</span>
-              ${project.needs ? html`<b class="badge">${project.needs}</b>` : project.working ? html`<i class="dot"></i>` : null}</a>`)}
-        </div>
+        <${SectionList} app=${app} tabs=${tabs} place=${place} />
         <div class="navs">
           ${left > 0 && html`<button class="nav" onClick=${() => setPopup("setup")}><${Icon} name="steps" /><span>Finish setting up</span><small>${left}</small></button>`}
           <button class="nav" onClick=${() => setPopup("customize")}><${Icon} name="sliders" /><span>Customize</span></button>
@@ -208,10 +204,12 @@ function Shell({ onSignOut }) {
       </nav>
       <div class="stage">
         <div class="phone-bar"><${Button} quiet icon="menu" label="Menu" onClick=${() => setMenu(true)} /><span>${settings.appName}</span></div>
+        <${TabStrip} app=${app} tabs=${tabs} />
         ${offline && html`<p class="banner" role="status">Homebase is not answering. Trying again</p>`}
         ${screen}
       </div>
       ${popup === "setup" && html`<${Setup} app=${app} onClose=${() => setPopup(null)} />`}
+      ${(popup === "section" || popup?.section) && html`<${SectionPopup} app=${app} id=${popup.section} onClose=${() => setPopup(null)} />`}
       ${popup === "customize" && html`<${Customize} app=${app} onClose=${() => setPopup(null)} onSignOut=${onSignOut} />`}
     </div>`;
 }
@@ -219,7 +217,7 @@ function Shell({ onSignOut }) {
 const PAGES = { claude: "https://claude.ai/", codex: "https://chatgpt.com/codex" };
 
 /** The real Claude and Codex pages. The desktop window draws them over the empty boxes here. */
-function WebPages({ app, which, url }) {
+function WebPages({ app, which, url, tab }) {
   const boxes = useRef({});
   const ids = which === "both" ? ["claude", "codex"] : [which];
   useEffect(() => {
@@ -227,13 +225,13 @@ function WebPages({ app, which, url }) {
     const place = () =>
       desktop.show(ids.map((id) => {
         const { x, y, width, height } = boxes.current[id].getBoundingClientRect();
-        return { id, x, y, width, height, url: id === "claude" && url ? url : null };
+        return { tab: tab.id, id, x, y, width, height, url: which === "both" ? null : url };
       }));
     place();
     const watcher = new ResizeObserver(place);
     for (const id of ids) watcher.observe(boxes.current[id]);
     return () => watcher.disconnect();
-  }, [which, url]);
+  }, []);
 
   if (!desktop)
     return html`<main class="page narrow"><h1>${which === "codex" ? "Codex" : "Claude"}</h1>
@@ -244,10 +242,9 @@ function WebPages({ app, which, url }) {
       <div class="panes">
         ${ids.map((id) => html`<section key=${id}>
           <header>
-            <${Button} quiet icon="back" label="Back" onClick=${() => desktop.back(id)} />
+            <${Button} quiet icon="back" label="Back" onClick=${() => desktop.back(tab.id, id)} />
             <strong>${id === "claude" ? "Claude" : "Codex"}</strong>
-            <${Button} quiet onClick=${() => desktop.go(id, PAGES[id])}>Start page<//>
-            ${id === "claude" && app.settings.pins.map((pin) => html`<${Button} quiet key=${pin.url} onClick=${() => desktop.go(id, pin.url)}>${pin.name}<//>`)}
+            <${Button} quiet onClick=${() => desktop.go(tab.id, id, PAGES[id])}>Start page<//>
           </header>
           <div class="pane" ref=${(node) => { if (node) boxes.current[id] = node; }}></div>
         </section>`)}

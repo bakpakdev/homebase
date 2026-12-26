@@ -102,6 +102,40 @@ test("settings keep only known values", () => {
   assert.equal(next.sections.length, store.settings.sections.length);
 });
 
+test("a project is in one section at most, and broken sections are dropped", () => {
+  const { groups } = store.cleanSettings(
+    { groups: [{ id: "a", name: " Work ", projects: ["p", "q"], pins: [] }, { id: "b", name: "", projects: ["q"], pins: [] }, { id: "../x", name: "x", projects: [], pins: [] }] },
+    store.settings,
+  );
+  assert.deepEqual(groups, [{ id: "a", name: "Work", projects: ["p", "q"], pins: [] }, { id: "b", name: "Section", projects: [], pins: [] }]);
+});
+
+test("tabs open in the section of their project and move with it", () => {
+  const threads = [{ id: "t1", project: { key: "p" } }, { id: "t2", project: { key: "z" } }];
+  let groups = [{ id: "a", name: "Work", projects: ["p"], pins: [] as string[] }];
+  let tabs = { section: "", at: null, list: [], last: {} } as any;
+  let n = 0;
+  const open = (hash: string) => (tabs = board.openTab(tabs, hash, { groups, threads, id: `n${++n}` }));
+  open("#/thread/h/t1/claude");
+  assert.equal(tabs.section, "a");
+  open("#/calendar"); // Belongs nowhere, so it opens where you are.
+  assert.equal(tabs.section, "a");
+  open("#/thread/h/t2/claude");
+  assert.equal(tabs.section, "");
+  open("#/thread/h/t1/claude");
+  assert.deepEqual([tabs.section, tabs.at, tabs.list.length], ["a", "n1", 3]);
+  open("#/new");
+  open("#/thread/h/new-thread/claude"); // An empty new tab turns into the thread, even before the list knows it.
+  assert.deepEqual([tabs.section, tabs.list.length], ["a", 4]);
+  tabs = board.moveTab(tabs, tabs.at, "n1");
+  assert.equal(tabs.list[0].hash, "#/thread/h/new-thread/claude");
+  const closed = board.closeTab(tabs, tabs.at, { groups, threads });
+  assert.deepEqual([closed.next.id, closed.tabs.at], ["n1", "n1"]);
+  assert.equal(board.closeTab(tabs, "n1", { groups, threads }).next, undefined);
+  groups = [];
+  assert.equal(board.tabSection(tabs.list[0], groups, threads), "");
+});
+
 test("a thread on two computers shows once, with the busy copy first", () => {
   const thread = (state: string, at: string) => ({ id: "t", state, lastActivityAt: at, project: { key: "k", name: "app", root: "/x" }, hasFolder: true });
   const list = board.mergeThreads([

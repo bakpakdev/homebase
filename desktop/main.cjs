@@ -20,7 +20,8 @@ let server = null;
 let quitting = false;
 let covered = false;
 let panes = [];
-const views = {};
+/** One real page per tab, by "tab:claude" or "tab:codex". */
+const views = new Map();
 
 const hostOf = (url) => { try { const u = new URL(url); return u.protocol === "https:" ? u.hostname : ""; } catch { return ""; } };
 const isSignIn = (url) => SIGN_IN.some((host) => hostOf(url) === host || hostOf(url).endsWith(`.${host}`));
@@ -76,8 +77,27 @@ function webSession() {
   return web;
 }
 
-function viewFor(id) {
-  if (views[id]) return views[id];
+/** Tab shortcuts work wherever the keyboard is, also inside the Claude and Codex pages. */
+function shortcuts(contents) {
+  contents.on("before-input-event", (event, input) => {
+    if (input.type !== "keyDown" || input.alt) return;
+    const main = process.platform === "darwin" ? input.meta : input.control;
+    const letter = input.key.toLowerCase();
+    let key = null;
+    if (input.control && input.key === "Tab") key = input.shift ? "back" : "next";
+    else if (main && !input.shift && letter === "t") key = "new";
+    else if (main && !input.shift && letter === "w") key = "close";
+    else if (main && !input.shift && /^[1-9]$/.test(letter)) key = letter;
+    if (!key) return;
+    event.preventDefault();
+    window?.webContents.focus();
+    window?.webContents.send("key", key);
+  });
+}
+
+function viewFor(tab, id, url) {
+  const key = `${tab}:${id}`;
+  if (views.has(key)) return views.get(key);
   const view = new WebContentsView({ webPreferences: { session: webSession.value ??= webSession(), sandbox: true, contextIsolation: true } });
   const { webContents } = view;
   const guard = (event, url) => { if (!isSignIn(url)) { event.preventDefault(); openOutside(url); } };
@@ -92,6 +112,14 @@ function viewFor(id) {
     contents.on("did-create-window", (child) => popups(child.webContents));
   };
   popups(webContents);
+  shortcuts(webContents);
+  // The tab shows the page's name, and opens the same page again after a restart. Sign-in addresses are left out.
+  const tell = () => {
+    const at = webContents.getURL();
+    const plain = hostOf(at) === hostOf(PAGES[id]) && !/login|logout|auth|magic|verify/i.test(at) ? at.split(/[?#]/)[0] : null;
+    window?.webContents.send("page", { id: tab, title: plain && webContents.getTitle().replace(/ [-|\\] (Claude|ChatGPT|Codex)$/, "").slice(0, 80), url: plain });
+  };
+  for (const name of ["page-title-updated", "did-navigate", "did-navigate-in-page"]) webContents.on(name, () => setImmediate(() => !webContents.isDestroyed() && tell()));
   webContents.on("context-menu", (_event, info) => {
     const items = [];
     if (info.linkURL) items.push({ label: "Open link in browser", click: () => openOutside(info.linkURL) });
@@ -101,18 +129,19 @@ function viewFor(id) {
     items.push({ label: "Reload", click: () => webContents.reload() });
     Menu.buildFromTemplate(items).popup({ window });
   });
-  void webContents.loadURL(PAGES[id]).catch(() => {});
+  void webContents.loadURL(url && isSignIn(url) ? url : PAGES[id]).catch(() => {});
   window.contentView.addChildView(view);
-  return (views[id] = view);
+  views.set(key, view);
+  return view;
 }
 
 function layout() {
   if (!window) return;
   const zoom = window.webContents.getZoomFactor();
-  for (const [id, view] of Object.entries(views)) {
-    const pane = panes.find((item) => item.id === id);
+  for (const [key, view] of views) {
+    const pane = panes.find((item) => `${item.tab}:${item.id}` === key);
     view.setVisible(!!pane && !covered);
-    if (pane) view.setBounds(Object.fromEntries(["x", "y", "width", "height"].map((key) => [key, Math.round(pane[key] * zoom)])));
+    if (pane) view.setBounds(Object.fromEntries(["x", "y", "width", "height"].map((side) => [side, Math.round(pane[side] * zoom)])));
   }
 }
 
@@ -129,6 +158,7 @@ function openWindow() {
     else openOutside(url);
     return { action: "deny" };
   });
+  shortcuts(window.webContents);
   window.webContents.on("will-navigate", (event, url) => { if (!url.startsWith(`${HOME}/`)) event.preventDefault(); });
   window.webContents.on("did-start-navigation", (details) => { if (details.isMainFrame && !details.isSameDocument) { panes = []; covered = false; layout(); } });
   // Closing keeps Homebase running in the corner, so your phone and other computer still reach it.
@@ -144,15 +174,20 @@ const answer = (name, job) => ipcMain.handle(name, (event, ...args) => (own(even
 
 on("show", (next) => {
   panes = next.filter((pane) => PAGES[pane.id]);
-  for (const pane of panes) {
-    const view = viewFor(pane.id);
-    if (pane.url && isSignIn(pane.url) && view.wanted !== pane.url) { view.wanted = pane.url; void view.webContents.loadURL(pane.url).catch(() => {}); }
-  }
+  for (const pane of panes) viewFor(pane.tab, pane.id, pane.url);
   layout();
 });
+on("keep", (tabs) => {
+  for (const [key, view] of views) {
+    if (tabs.includes(key.split(":")[0])) continue;
+    views.delete(key);
+    window.contentView.removeChildView(view);
+    view.webContents.close();
+  }
+});
 on("cover", (value) => { covered = value === true; layout(); });
-on("back", (id) => { const history = views[id]?.webContents.navigationHistory; if (history?.canGoBack()) history.goBack(); });
-on("go", (id, url) => { if (PAGES[id] && isSignIn(url)) { const view = viewFor(id); view.wanted = null; void view.webContents.loadURL(url).catch(() => {}); } });
+on("back", (tab, id) => { const history = views.get(`${tab}:${id}`)?.webContents.navigationHistory; if (history?.canGoBack()) history.goBack(); });
+on("go", (tab, id, url) => { if (PAGES[id] && isSignIn(url)) void views.get(`${tab}:${id}`)?.webContents.loadURL(url).catch(() => {}); });
 on("theme", (theme) => { if (["system", "light", "dark"].includes(theme)) nativeTheme.themeSource = theme; });
 on("drag", (name) => {
   const file = path.join(FILES, path.basename(String(name)));

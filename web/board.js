@@ -51,3 +51,60 @@ export function mergeEvents(hosts) {
   for (const host of hosts) for (const event of host.calendar?.events ?? []) events.set(event.id, event);
   return [...events.values()];
 }
+
+// ---- Sections and tabs
+// tabs = { section, at, list: [{ id, hash, section, title, url }], last: { [section]: tab id } }
+// A section of "" is Home. `at` is null on the first tab, which is Home or the section's own page.
+
+export const readHash = (hash) => {
+  const [name, ...args] = (hash || "").replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  return { name: name || "home", args };
+};
+
+/** The section a page belongs to, or null when it can be open anywhere. */
+export function sectionOf(hash, groups, threads) {
+  const { name, args } = readHash(hash);
+  const holds = (list, key) => groups.find((group) => group[list].includes(key))?.id ?? "";
+  if (name === "home") return "";
+  if (name === "section") return groups.some((group) => group.id === args[0]) ? args[0] : "";
+  if (name === "project" || (name === "new" && args[0])) return holds("projects", args[0]);
+  if (name === "thread") {
+    const thread = threads.find((item) => item.id === args[1]);
+    return thread ? holds("projects", thread.project.key) : null;
+  }
+  if (name === "claude" && args[0]) return holds("pins", args[0]) || null;
+  return null;
+}
+
+/** Where a tab shows now. Moving a project to another section takes its tabs along. */
+export const tabSection = (tab, groups, threads) =>
+  sectionOf(tab.hash, groups, threads) ?? (groups.some((group) => group.id === tab.section) ? tab.section : "");
+
+export function openTab(tabs, hash, { groups, threads, id }) {
+  const section = sectionOf(hash, groups, threads) ?? (groups.some((group) => group.id === tabs.section) ? tabs.section : "");
+  const at = (list, tab) => ({ list, section, at: tab, last: { ...tabs.last, [section]: tab } });
+  if (["home", "section"].includes(readHash(hash).name)) return at(tabs.list, null);
+  const same = tabs.list.filter((tab) => tab.hash === hash && tabSection(tab, groups, threads) === section);
+  const found = same.find((tab) => tab.id === tabs.at) ?? same[0];
+  if (found) return at(tabs.list, found.id);
+  const tab = { id, hash, section, title: "", url: "" };
+  // An empty new tab turns into whatever is opened from it.
+  const empty = tabs.list.findIndex((item) => item.id === tabs.at && item.hash === "#/new");
+  return at(empty < 0 ? [...tabs.list, tab] : tabs.list.with(empty, tab), id);
+}
+
+/** Takes a tab away. `next` is the tab to go to when it was the open one; null means the first tab. */
+export function closeTab(tabs, id, { groups, threads }) {
+  const here = tabs.list.filter((tab) => tabSection(tab, groups, threads) === tabs.section);
+  const at = here.findIndex((tab) => tab.id === id);
+  const next = tabs.at === id ? (here[at + 1] ?? here[at - 1] ?? null) : undefined;
+  return { next, tabs: { ...tabs, list: tabs.list.filter((tab) => tab.id !== id), ...(next === undefined ? {} : { at: next?.id ?? null }) } };
+}
+
+export function moveTab(tabs, id, before) {
+  const from = tabs.list.findIndex((tab) => tab.id === id);
+  const to = tabs.list.findIndex((tab) => tab.id === before);
+  if (from < 0 || to < 0 || from === to) return tabs;
+  const list = tabs.list.toSpliced(from, 1);
+  return { ...tabs, list: list.toSpliced(to, 0, tabs.list[from]) };
+}

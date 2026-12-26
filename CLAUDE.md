@@ -3,7 +3,7 @@
 A personal dashboard for Claude and Codex. The owner changes it by asking you, so keep it small and easy to change.
 
 - `web/` is the page: plain JavaScript with Preact and `htm`, no build step. Saving a file here reloads the window.
-  - `home.js` holds the cards on Home, `thread.js` the conversations, `style.css` the look. Colors and sizes are variables at the top of `style.css`.
+  - `home.js` holds the cards on Home, `thread.js` the conversations, `sections.js` the tabs and sidebar sections (their rules are in `board.js`), `style.css` the look. Colors and sizes are variables at the top of `style.css`.
   - `custom.css` is the owner's own styling and loads last.
 - `server/` runs on the computer: TypeScript that Node runs directly, so only syntax that can be stripped (no enums, no parameter properties).
   - `claude.ts` and `codex.ts` run turns, `sync.ts` copies threads and memory between computers, `store.ts` holds settings and the account.

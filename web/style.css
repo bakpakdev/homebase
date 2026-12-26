@@ -88,6 +88,39 @@ nav { display: flex; flex-direction: column; gap: 24px; padding: 16px 12px; back
 .scrim { display: none; }
 .banner { padding: 8px 24px; background: var(--raise); border-bottom: 1px solid var(--edge); color: var(--warn); }
 
+/* Tabs and sections */
+.tabs { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 12px; background: var(--side); border-bottom: 1px solid var(--edge); }
+.tab-list { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tab { position: relative; flex: 0 1 auto; min-width: 112px; max-width: 240px; display: flex; align-items: center; height: 32px; border-radius: 8px; color: var(--soft); }
+.tab.first { flex: none; min-width: 0; max-width: 208px; }
+.tab:hover { background: var(--hover); color: var(--text); }
+.tab[aria-current] { background: var(--press); color: var(--text); }
+.tab[data-held="true"] { opacity: 0.5; }
+.tab button { display: flex; align-items: center; height: 100%; border: 0; border-radius: 8px; background: none; cursor: pointer; }
+.tab button:first-child { flex: 1; min-width: 0; gap: 8px; padding: 0 4px 0 10px; text-align: left; }
+.tab.first button { padding-right: 12px; }
+.tab button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab .dot, .tab .state { margin-left: auto; }
+.tab .shut { flex: none; justify-content: center; width: 24px; height: 24px; margin-right: 4px; padding: 0; border-radius: 6px; color: var(--mute); opacity: 0; }
+.tab:hover .shut, .tab[aria-current] .shut, .shut:focus-visible { opacity: 1; }
+.tab .shut:hover { background: var(--press); color: var(--text); }
+.navs h3 { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
+.add { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--soft); cursor: pointer; }
+.add:hover { background: var(--hover); color: var(--text); }
+.section { display: grid; gap: 2px; border-radius: 8px; }
+.section > .nav { gap: 0; padding: 0; color: var(--text); }
+.section .turn, .section .into { display: flex; align-items: center; height: 100%; border: 0; background: none; border-radius: 8px; cursor: pointer; }
+.section .turn { flex: none; justify-content: center; width: 32px; padding: 0; color: var(--mute); }
+.section .turn .icon { transition: transform 120ms var(--ease); }
+.section .turn[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.section .into { flex: 1; min-width: 0; gap: 10px; padding: 0 8px 0 0; text-align: left; }
+.inside { display: grid; gap: 2px; padding-left: 24px; }
+.navs .empty { padding: 0 8px; }
+.navs[data-over="true"], .section[data-over="true"] { outline: 2px dashed var(--ink); outline-offset: -1px; }
+.wide-fields .button { justify-self: auto; } .wide-fields legend { margin-bottom: 4px; }
+.picks { max-height: 256px; overflow-y: auto; } .picks label { cursor: pointer; } .picks label:hover { background: var(--hover); }
+.picks input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+
 /* Pages */
 .page { width: 100%; max-width: 1480px; margin: 0 auto; padding: 24px 32px 48px; }
 .page.narrow { max-width: 800px; }
@@ -257,6 +290,7 @@ dialog::backdrop { background: rgb(10 12 11 / 0.45); }
   [data-menu="true"] nav { transform: none; visibility: visible; } [data-menu="true"] .scrim { display: block; position: fixed; inset: 0; z-index: 4; border: 0; background: rgb(10 12 11 / 0.45); }
   .phone-bar { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 8px; border-bottom: 1px solid var(--edge); font-weight: 500; }
   .nav { height: 40px; } .button { min-height: 40px; } .button.square { width: 40px; }
+  .tabs { height: 48px; padding: 0 8px; } .tab { height: 40px; } .tab .shut { opacity: 1; width: 32px; height: 32px; } .navs h3 { min-height: 40px; } .add { width: 40px; height: 40px; }
   .page { padding: 16px 16px 32px; } .grid { display: flex; flex-direction: column; gap: 12px; } .card { padding: 12px 16px 16px; }
   input:not([type="range"], [type="color"], [type="checkbox"]), select, textarea { font-size: 16px; }
   .where, .subs, .day-head .muted { display: none; } .axis span:nth-child(even) { display: none; }

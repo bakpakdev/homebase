@@ -2,6 +2,7 @@
 import { api, attempt, Button, html, Icon, useEffect, useState } from "/ui.js";
 import { Composer, MemoryFiles, ThreadRow } from "/thread.js";
 import { go } from "/app.js";
+import { fileProject } from "/sections.js";
 
 export function ProjectView({ app, id }) {
   const project = app.allProjects.find((item) => item.key === id);
@@ -20,6 +21,9 @@ export function ProjectView({ app, id }) {
         ? html`<h1>${project.name}</h1><${Button} quiet onClick=${() => setName(project.name)}>Rename<//>`
         : html`<form class="rename" onSubmit=${(event) => { event.preventDefault(); change({ name: name.trim() }); setName(null); }}>
             <input aria-label="Project name" value=${name} onInput=${(event) => setName(event.target.value)} /><button class="button primary"><span>Save</span></button></form>`}
+      ${app.settings.groups.length > 0 && html`<select aria-label="Section" value=${app.settings.groups.find((group) => group.projects.includes(id))?.id ?? ""}
+        onChange=${(event) => fileProject(app, id, event.target.value)}><option value="">No section</option>
+        ${app.settings.groups.map((group) => html`<option key=${group.id} value=${group.id}>${group.name}</option>`)}</select>`}
       <${Button} quiet icon="pin" aria-pressed=${project.pinned} onClick=${() => change({ pinned: !project.pinned })}>${project.pinned ? "Unpin" : "Pin"}<//>
       <${Button} quiet onClick=${() => { change({ hidden: !project.hidden }); if (!project.hidden) go("home"); }}>${project.hidden ? "Show in lists" : "Hide"}<//>
     </header>

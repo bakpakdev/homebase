@@ -4,8 +4,12 @@ const { contextBridge, ipcRenderer, webUtils } = require("electron");
 contextBridge.exposeInMainWorld("homebase", {
   show: (panes) => ipcRenderer.send("show", panes),
   cover: (on) => ipcRenderer.send("cover", on),
-  back: (id) => ipcRenderer.send("back", id),
-  go: (id, url) => ipcRenderer.send("go", id, url),
+  /** Tabs that are still open. The pages of any other tab are closed. */
+  keep: (tabs) => ipcRenderer.send("keep", tabs),
+  back: (tab, id) => ipcRenderer.send("back", tab, id),
+  go: (tab, id, url) => ipcRenderer.send("go", tab, id, url),
+  onKey: (job) => { ipcRenderer.removeAllListeners("key"); ipcRenderer.on("key", (_event, key) => job(key)); },
+  onPage: (job) => { ipcRenderer.removeAllListeners("page"); ipcRenderer.on("page", (_event, page) => job(page)); },
   theme: (theme) => ipcRenderer.send("theme", theme),
   dragFile: (name) => ipcRenderer.send("drag", name),
   pathOf: (file) => webUtils.getPathForFile(file),

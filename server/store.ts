@@ -45,6 +45,8 @@ export interface Settings {
   sections: Card[];
   /** What you changed about a project, by its key. */
   projects: Record<string, { name?: string; pinned?: boolean; hidden?: boolean }>;
+  /** Your own sections in the sidebar. A project or claude.ai project is in one at most. */
+  groups: { id: string; name: string; projects: string[]; pins: string[] }[];
   pinnedThreads: string[];
   pins: { name: string; url: string }[];
   calendarUrl: string;
@@ -81,6 +83,7 @@ const defaults: Settings = {
   compact: false,
   sections: CARDS,
   projects: {},
+  groups: [],
   pinnedThreads: [],
   pins: [],
   calendarUrl: "",
@@ -146,6 +149,15 @@ export function cleanSettings(input: Partial<Settings>, base: Settings): Setting
         .map((pin) => ({ name: pin.name.slice(0, 80), url: pin.url }))
         .slice(0, 50)
     : base.pins;
+  const taken = new Set<string>();
+  const once = (list: unknown) =>
+    (Array.isArray(list) ? list : []).filter(
+      (item): item is string => typeof item === "string" && item.length <= 2000 && !taken.has(item) && !!taken.add(item),
+    ).slice(0, 200);
+  const groups = (Array.isArray(input.groups) ? input.groups : base.groups)
+    .filter((item, at, all) => /^[\w-]{1,40}$/.test(item?.id) && all.findIndex((x) => x?.id === item.id) === at)
+    .slice(0, 50)
+    .map((item) => ({ id: item.id, name: text(item.name, 60, "").trim() || "Section", projects: once(item.projects), pins: once(item.pins) }));
   const size = Number(input.size ?? base.size);
   return {
     updatedAt: Number(input.updatedAt ?? base.updatedAt) || 0,
@@ -157,6 +169,7 @@ export function cleanSettings(input: Partial<Settings>, base: Settings): Setting
     compact: typeof input.compact === "boolean" ? input.compact : base.compact,
     sections: [...cards, ...CARDS.filter((card) => !cards.some((item) => item.id === card.id))],
     projects,
+    groups,
     pinnedThreads: (Array.isArray(input.pinnedThreads) ? input.pinnedThreads : base.pinnedThreads)
       .filter((id) => typeof id === "string" && id.length === 36)
       .slice(0, 200),

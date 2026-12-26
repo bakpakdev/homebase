@@ -77,7 +77,10 @@ export function Composer({ app, thread, fresh, project, provider: wanted, first 
   const [names, setNames] = useState([]);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
+  // Projects of the section you are in come first.
+  const near = (item) => Number(!!app.section?.projects.includes(item.key));
   const places = app.projects
+    .toSorted((a, b) => near(b) - near(a))
     .filter((item) => !project || item.key === project)
     .flatMap((item) => item.places.filter((place) => place.ready).map((place) => ({ ...place, name: item.name, value: `${place.host}|${place.root}` })));
   const [where, setWhere] = useState(null);
@@ -147,8 +150,17 @@ function Row({ item }) {
   return html`<details class="tool" data-status=${item.status}><summary><i></i><span>${item.title}</span></summary>${item.text && html`<pre>${item.text}</pre>`}</details>`;
 }
 
+/** What was on screen before switching tabs, so coming back is instant. */
+const seen = new Map();
+
 export function ThreadView({ app, host, id, provider, thread }) {
-  const [items, setItems] = useState(null);
+  const [items, setItems] = useState(seen.get(id) ?? null);
+  useEffect(() => {
+    if (!items) return;
+    seen.delete(id);
+    seen.set(id, items);
+    if (seen.size > 20) seen.delete(seen.keys().next().value);
+  }, [items]);
   const [live, setLive] = useState({ state: "idle", request: null });
   const [problem, setProblem] = useState("");
   const [memory, setMemory] = useState(null);
@@ -224,11 +236,19 @@ export const MemoryFiles = ({ files }) => files.length
 
 export const NewThread = ({ app, project, provider }) => {
   const own = project === "app";
+  const recent = app.threads.filter((thread) => !app.section || app.section.projects.includes(thread.project.key)).slice(0, 6);
   return html`<main class="page narrow center"><h1>${own ? "Change this app" : "New thread"}</h1>
     ${own && html`<p class="muted">Say what you want different. Claude edits the app's own files, and this window updates by itself. Press Restart in Customize after bigger changes</p>`}
     <${Composer} app=${own ? withApp(app) : app} fresh project=${own ? "app" : project || undefined} provider=${provider}
-      onSent=${(host, id, who) => go("thread", host, id, who)} /></main>`;
+      onSent=${(host, id, who) => go("thread", host, id, who)} />
+    ${!project && html`
+      <div class="actions left"><${Button} icon="arrow" onClick=${() => openPage("claude")}>Claude page<//><${Button} icon="arrow" onClick=${() => openPage("codex")}>Codex page<//>
+        ${desktop && html`<${Button} icon="columns" onClick=${() => go("both")}>Side by side<//>`}</div>
+      ${recent.length > 0 && html`<section class="card"><header><h2>Carry on with</h2></header>
+        <ul class="rows">${recent.map((thread) => html`<li key=${thread.id}><${ThreadRow} thread=${thread} /></li>`)}</ul></section>`}`}</main>`;
 };
+/** Always a fresh page, so several can be open next to each other. */
+const openPage = (which) => go(which, "", Math.random().toString(36).slice(2, 8));
 /** The app's own folder, as a project to start a thread in. */
 const withApp = (app) => ({
   ...app,

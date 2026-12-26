@@ -47,6 +47,7 @@ const PATHS = {
   send: "M12 19V5M6 11l6-6 6 6",
   stop: "M7 7h10v10H7z",
   pin: "M9 3h6l-1 7 4 4H6l4-4zM12 14v7",
+  layers: "M12 3 3 8l9 5 9-5zM3 13l9 5 9-5",
   grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
   arrow: "M7 17 17 7M9 7h8v8",
   back: "M15 5l-7 7 7 7",
