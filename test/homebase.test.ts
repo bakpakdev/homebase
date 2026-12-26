@@ -18,6 +18,7 @@ const { originOf, remoteKey } = await import("../server/projects.ts");
 const { isTailscale, peerUrl } = await import("../server/peers.ts");
 const { freePath, safeName } = await import("../server/files.ts");
 const { eventsBetween } = await import("../server/calendar.ts");
+const { fetchProceeds } = await import("../server/superwall.ts");
 const { readItem, readLines } = await import("../server/codex.ts");
 const board = await import("../web/board.js" as string);
 const sha = async (text: string) => (await import("node:crypto")).createHash("sha256").update(text).digest("hex");
@@ -183,4 +184,78 @@ test("a saved Codex thread reads back as messages and tools", () => {
     '{"type":"response_it',
   ]);
   assert.deepEqual(items.map((item) => [item.kind, item.text]), [["user", "Run the tests"], ["tool", "npm test\n\nok"], ["text", "All pass"]]);
+});
+
+test("proceeds are added up over every app, and a wrong key is explained", async () => {
+  const real = globalThis.fetch;
+  const stat = (total: number, days: number[]) => [{ key: "newUsers", value: { value: 9 } }, { key: "grossProceeds", value: { value: total }, previous_value: { value: 1 }, trend: days.map((value) => ({ value })) }];
+  const base = { computed_at: 1000, params: { from: "2026-12-01T00:00:00" } };
+  let status = 200;
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    asked.push(url);
+    assert.equal((init.headers as Record<string, string>).authorization, "Bearer sk_test");
+    const answer = url.includes("/projects?") ? { data: [{ id: "1", name: "Small", organization_id: 7, applications: [{ id: "11" }] }, { id: "2", name: "Big", organization_id: 7 }] }
+      : url.includes("/recent-transactions") ? { data: [{ id: "t", event_type: "trial_convert", price: 9.99, purchased_at: "2026-12-02T10:00:00Z", country_code: "US", product: { label: "$9.99/mo" }, user: { app_user_id: "someone" } }] }
+      : url.includes("/project-statistics") ? { ...base, projects: [
+          { project_id: 1, name: "Small", applications: [{ id: 11, platform: "IOS" }], statistics: stat(5, [2, 3]) },
+          { project_id: 2, name: "Big", applications: [{ id: 21, platform: "IOS" }, { id: 22, platform: "ANDROID" }], statistics: stat(30, [10, 20]) },
+        ] }
+      : { ...base, statistics: stat(url.includes("/21/") ? 28 : 2, []) };
+    return new Response(JSON.stringify(answer), { status });
+  }) as typeof fetch;
+  try {
+    const { periods: { month }, activity } = await fetchProceeds(" sk_test ");
+    assert.deepEqual([month.total, month.before, month.days, month.from], [35, 2, [12, 23], "2026-12-01"]);
+    assert.deepEqual(month.apps.map((app) => app.name), ["Big", "Small"]);
+    assert.deepEqual(month.apps[0]?.platforms, [{ name: "iPhone", total: 28 }, { name: "Android", total: 2 }]);
+    assert.deepEqual(activity, [{ id: "t", app: "1", appName: "Small", type: "trial_convert", product: "$9.99/mo", country: "US", price: 9.99, at: "2026-12-02T10:00:00Z" }], "who bought it is left out");
+    assert.deepEqual([month.users, month.apps[1]?.users], [18, 9]);
+    assert.equal(asked.length, 1 + 3 * 3 + 1, "one organization is asked once for each period");
+    status = 401;
+    await assert.rejects(fetchProceeds("sk_test"), /did not accept/);
+    await assert.rejects(fetchProceeds("pk_test"), /public key/);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("a card keeps the name you gave it", () => {
+  const next = store.cleanSettings({ sections: [{ id: "threads", shown: true, width: 7, name: " Mine " }, { id: "claude", shown: true, width: 4, name: "" }] }, store.settings);
+  assert.deepEqual(next.sections.slice(0, 2), [{ id: "threads", shown: true, width: 7, name: "Mine" }, { id: "claude", shown: true, width: 4 }]);
+});
+
+test("a section sees only its own threads, events and earnings", () => {
+  const numbers = (total: number) => ({ total, before: 1, users: 2, usersBefore: 1, sales: 1, salesBefore: 1, days: [total, 0] });
+  const period = { ...numbers(30), days: [30, 0], apps: [{ id: "1", name: "Pop Up", ...numbers(10) }, { id: "2", name: "Other", ...numbers(20) }] };
+  const app = {
+    threads: [{ project: { key: "p" } }, { project: { key: "q" } }], projects: [{ key: "p" }, { key: "q" }], pins: [{ url: "u" }],
+    events: [{ title: "Popup launch" }, { title: "Gym" }], me: { proceeds: { periods: { month: period }, activity: [{ app: "1" }, { app: "2" }] } },
+  };
+  const group = { id: "a", name: "popup", projects: ["p"], pins: [], words: "launch, demo" };
+  const view = board.narrow(app, group);
+  assert.deepEqual([view.threads.length, view.projects.length, view.pins.length, view.events.length], [1, 1, 0, 1]);
+  assert.deepEqual([view.me.proceeds.periods.month.total, view.me.proceeds.periods.month.days, view.me.proceeds.activity.length], [10, [10, 0], 1], "an app with the section's name is found by itself");
+  assert.equal(board.narrow(app, { ...group, apps: [] }).me.proceeds.choose, true);
+  assert.equal(board.narrow(app, null), app);
+});
+
+test("events that overlap sit side by side", () => {
+  const at = (from: string, to: string) => ({ title: from, start: `2026-03-04T${from}:00`, end: `2026-03-04T${to}:00`, allDay: false });
+  const placed = board.layDay([at("09:00", "10:00"), at("09:30", "11:00"), at("10:00", "10:10"), at("13:00", "14:00")], new Date(2026, 2, 4));
+  assert.deepEqual(placed.map((item: any) => [item.start, item.end, item.lane, item.lanes]), [[9, 10, 0, 2], [9.5, 11, 1, 2], [10, 10.5, 0, 2], [13, 14, 0, 1]]);
+  const night = board.layDay([{ title: "x", start: "2026-03-03T22:00:00", end: "2026-03-04T02:00:00", allDay: false }], new Date(2026, 2, 4));
+  assert.deepEqual([night[0].start, night[0].end], [0, 2]);
+});
+
+test("a tab can hold several screens and becomes a normal tab again", () => {
+  const start = { section: "", at: "t", list: [{ id: "t", hash: "#/claude", section: "", title: "Chat", url: "u" }], last: {} };
+  let tabs = board.addPane(start, "#/home", "n1");
+  assert.deepEqual([tabs.at, tabs.list[0].hash, tabs.list[0].panes.map((pane: any) => pane.id)], ["t", "#/side/t", ["t", "n1"]]);
+  tabs = board.addPane(board.setPane(tabs, "n1", { hash: "#/files" }), "#/home", "n2");
+  assert.equal(tabs.list[0].panes.length, 3);
+  tabs = board.closePane(board.closePane(tabs, "n2"), "t");
+  assert.deepEqual([tabs.at, tabs.list], ["n1", [{ id: "n1", hash: "#/files", section: "", title: "", url: "" }]]);
+  const fromHome = board.addPane({ ...start, at: null }, "#/home", "n3");
+  assert.deepEqual([fromHome.list.length, fromHome.list[1].panes[0].hash], [2, "#/home"]);
 });

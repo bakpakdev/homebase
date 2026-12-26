@@ -66,6 +66,42 @@ export interface CalendarEvent {
   location: string | null;
 }
 
+export type Period = "day" | "week" | "month";
+
+/** Numbers for one length of time, and for the same length just before it. */
+export interface Numbers {
+  /** Proceeds, in US dollars. */
+  total: number;
+  before: number;
+  users: number;
+  usersBefore: number;
+  sales: number;
+  salesBefore: number;
+  /** Proceeds of each day in turn. The last one is not over yet. */
+  days: number[];
+}
+
+/** One purchase, trial or cancellation. Never says who it was. */
+export interface Sale {
+  id: string;
+  app: string;
+  appName: string;
+  type: string;
+  product: string;
+  country: string;
+  price: number;
+  at: string;
+}
+
+/** What your apps earned in one period. */
+export interface Proceeds extends Numbers {
+  /** The date of the first day. */
+  from: string;
+  /** When Superwall worked this out. */
+  at: string;
+  apps: (Numbers & { id: string; name: string; platforms: { name: string; total: number }[] })[];
+}
+
 /** An error whose message is written for the person and safe to show. */
 export class UserError extends Error {
   status: number;

@@ -47,17 +47,36 @@ export interface Settings {
   /** What you changed about a project, by its key. */
   projects: Record<string, { name?: string; pinned?: boolean; hidden?: boolean }>;
   /** Your own sections in the sidebar. A project or claude.ai project is in one at most. */
-  groups: { id: string; name: string; projects: string[]; pins: string[] }[];
+  groups: Group[];
   pinnedThreads: string[];
   pins: { name: string; url: string }[];
   calendarUrl: string;
+  /** Never sent to the page, only to your own linked computers. */
+  superwallKey: string;
   setupSeen: boolean;
+}
+
+interface Group {
+  id: string;
+  name: string;
+  projects: string[];
+  pins: string[];
+  /** The rest is only there once you change it. */
+  color?: string;
+  /** Which Superwall apps earn for this section. */
+  apps?: string[];
+  /** Its calendar events have one of these in their name, with commas between. */
+  words?: string;
+  /** Its own cards. Without them it has the same ones as Home. */
+  cards?: Card[];
 }
 
 interface Card {
   id: string;
   shown: boolean;
   width: number;
+  /** Your own name for it. */
+  name?: string;
 }
 const CARDS: Card[] = (
   [
@@ -93,6 +112,7 @@ const defaults: Settings = {
   pinnedThreads: [],
   pins: [],
   calendarUrl: "",
+  superwallKey: "",
   setupSeen: false,
 };
 
@@ -136,11 +156,19 @@ saveConfig();
 const text = (value: unknown, max: number, fallback: string) =>
   typeof value === "string" && value.length <= max ? value : fallback;
 
+function cleanCards(list: Card[]): Card[] {
+  const cards = list
+    .filter((item, at, all) => CARDS.some((card) => card.id === item?.id) && all.findIndex((x) => x?.id === item.id) === at)
+    .map((item) => {
+      const name = text(item.name, 40, "").trim();
+      return { id: item.id, shown: item.shown !== false, width: [4, 5, 6, 7, 8, 12].includes(item.width) ? item.width : 6, ...(name && { name }) };
+    });
+  return [...cards, ...CARDS.filter((card) => !cards.some((item) => item.id === card.id))];
+}
+const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+
 /** Keeps only known settings with sane values, since they arrive from the page or another computer. */
 export function cleanSettings(input: Partial<Settings>, base: Settings): Settings {
-  const cards = (Array.isArray(input.sections) ? input.sections : base.sections)
-    .filter((item, at, all) => CARDS.some((card) => card.id === item?.id) && all.findIndex((x) => x.id === item.id) === at)
-    .map((item) => ({ id: item.id, shown: item.shown !== false, width: [4, 5, 6, 7, 8, 12].includes(item.width) ? item.width : 6 }));
   const projects = Object.fromEntries(
     Object.entries(input.projects ?? base.projects)
       .slice(0, 500)
@@ -163,17 +191,25 @@ export function cleanSettings(input: Partial<Settings>, base: Settings): Setting
   const groups = (Array.isArray(input.groups) ? input.groups : base.groups)
     .filter((item, at, all) => /^[\w-]{1,40}$/.test(item?.id) && all.findIndex((x) => x?.id === item.id) === at)
     .slice(0, 50)
-    .map((item) => ({ id: item.id, name: text(item.name, 60, "").trim() || "Section", projects: once(item.projects), pins: once(item.pins) }));
+    .map((item) => {
+      const apps = (Array.isArray(item.apps) ? item.apps : []).filter((id) => typeof id === "string" && id.length <= 40).slice(0, 100);
+      const words = text(item.words, 200, "").trim();
+      return {
+        id: item.id, name: text(item.name, 60, "").trim() || "Section", projects: once(item.projects), pins: once(item.pins),
+        ...(isColor(item.color) && { color: item.color }), ...(Array.isArray(item.apps) && { apps }), ...(words && { words }),
+        ...(Array.isArray(item.cards) && { cards: cleanCards(item.cards) }),
+      };
+    });
   const size = Number(input.size ?? base.size);
   return {
     updatedAt: Number(input.updatedAt ?? base.updatedAt) || 0,
     appName: text(input.appName, 40, base.appName).trim() || "Homebase",
     theme: input.theme && ["system", "light", "dark"].includes(input.theme) ? input.theme : base.theme,
-    accent: /^#[0-9a-f]{6}$/i.test(input.accent ?? "") ? input.accent! : base.accent,
+    accent: isColor(input.accent) ? input.accent : base.accent,
     font: text(input.font, 40, base.font).replace(/[^\w -]/g, ""),
     size: size >= 12 && size <= 20 ? size : base.size,
     compact: typeof input.compact === "boolean" ? input.compact : base.compact,
-    sections: [...cards, ...CARDS.filter((card) => !cards.some((item) => item.id === card.id))],
+    sections: cleanCards(Array.isArray(input.sections) ? input.sections : base.sections),
     home: HOME,
     projects,
     groups,
@@ -182,6 +218,7 @@ export function cleanSettings(input: Partial<Settings>, base: Settings): Setting
       .slice(0, 200),
     pins,
     calendarUrl: text(input.calendarUrl, 2000, base.calendarUrl).trim(),
+    superwallKey: text(input.superwallKey, 300, base.superwallKey).trim(),
     setupSeen: typeof input.setupSeen === "boolean" ? input.setupSeen : base.setupSeen,
   };
 }

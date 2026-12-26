@@ -6,12 +6,15 @@ One place for Claude and Codex on all your computers. Your threads, projects, fi
 
 ## What it does
 
-- **Tabs and sections**: every thread, project and page opens in a tab. Make sections in the sidebar for the things you work on; each keeps its own projects and tabs.
+- **Tabs and sections**: every thread, project and page opens in a tab. Make sections in the sidebar for the things you work on. Pressing one changes the whole dashboard: its own color, cards, threads, projects, events, earnings and tabs.
 - **Threads**: shows the Claude and Codex threads saved on your computers and carries them on, with the same history the desktop apps use. Allow or deny what they want to do, and see when subagents are working.
-- **Your accounts**: the real Claude and Codex pages in one window, side by side.
+- **Claude and Codex**: the real pages of both, inside the same window.
+- **Split**: up to six screens next to each other, each with any page or thread.
+- **Calendar**: your Google Calendar by week or month, read only.
 - **Files**: anything you download from either page lands on a shelf. Drag it into the other one, or into a thread.
 - **Two computers**: threads and memory copy across by themselves when both computers use the same Claude or Codex account. A thread is only ever added or extended. Nothing is deleted.
-- **Home**: cards you can drag, resize and hide. Change the name, colors, font and text size.
+- **Proceeds**: what your apps earned, from [Superwall](https://superwall.com), on a page with a chart, each app and the latest sales. Read only, and optional.
+- **Home**: cards you can drag, resize, rename and hide. Change the name, colors, font and text size.
 - **Change this app**: tell Claude what you want different, and it edits the app's own code.
 
 ## Start it
@@ -38,7 +41,7 @@ A phone with Tailscale can open the same address in its browser.
 
 ## Good to know
 
-- Your account, password and settings stay in `.homebase` in your home folder, on your computers only. Passwords are stored scrambled.
+- Your account, password and settings stay in `.homebase` in your home folder, on your computers only. Passwords are stored scrambled. A calendar address or Superwall key is kept there too, and only ever sent to Google or Superwall and your own linked computers.
 - Homebase listens on your own computer, and on Tailscale only if you turn that on.
 - Anyone who signs in can run Claude and Codex on your computers, so use a strong password.
 - If you carry the same thread on from both computers at once, the two versions stay apart, one on each.

@@ -1,5 +1,6 @@
 // Threads: the list, one conversation, the message box, and Allow or Deny.
-import { ago, api, attempt, Button, desktop, html, Icon, Mark, Popup, State, toast, upload, useEffect, useRef, useState } from "/ui.js";
+import { ago, api, attempt, Button, desktop, Disc, html, Icon, Mark, Popup, State, toast, upload, useEffect, useRef, useState } from "/ui.js";
+import { PageHead } from "/motion.js";
 import { takeDrop } from "/files.js";
 import { go, useEvents } from "/app.js";
 import { marked } from "/lib/marked";
@@ -17,7 +18,7 @@ function Markdown({ text }) {
 
 export const ThreadRow = ({ thread }) => html`
   <a class="row" href=${`#/thread/${thread.host}/${thread.id}/${thread.provider}`}>
-    <${Mark} provider=${thread.provider} />
+    <${Disc} provider=${thread.provider} size=${28} />
     <span class="title">${thread.pinned && html`<${Icon} name="pin" size=${12} /> `}${thread.title}</span>
     ${thread.subagents.active > 0 && html`<small class="subs">${thread.subagents.active} of ${thread.subagents.total} subagents</small>`}
     <${State} state=${thread.state} />
@@ -248,13 +249,12 @@ export const MemoryFiles = ({ files }) => files.length
 export const NewThread = ({ app, project, provider }) => {
   const own = project === "app";
   const recent = app.threads.filter((thread) => !app.section || app.section.projects.includes(thread.project.key)).slice(0, 6);
-  return html`<main class="page narrow center"><h1>${own ? "Change this app" : "New thread"}</h1>
+  return html`<main class="page narrow center"><${PageHead} app=${app} title=${own ? "Change this app" : "New thread"} />
     ${own && html`<p class="muted">Say what you want different. Claude edits the app's own files, and this window updates by itself. Press Restart in Customize after bigger changes</p>`}
     <${Composer} app=${own ? withApp(app) : app} fresh project=${own ? "app" : project || undefined} provider=${provider}
       onSent=${(host, id, who) => go("thread", host, id, who)} />
     ${!project && html`
-      <div class="actions left"><${Button} icon="arrow" onClick=${() => openPage("claude")}>Claude page<//><${Button} icon="arrow" onClick=${() => openPage("codex")}>Codex page<//>
-        ${desktop && html`<${Button} icon="columns" onClick=${() => go("both")}>Side by side<//>`}</div>
+      <div class="actions left"><${Button} icon="arrow" onClick=${() => openPage("claude")}>Claude page<//><${Button} icon="arrow" onClick=${() => openPage("codex")}>Codex page<//></div>
       ${recent.length > 0 && html`<section class="card"><header><h2>Carry on with</h2></header>
         <ul class="rows">${recent.map((thread) => html`<li key=${thread.id}><${ThreadRow} thread=${thread} /></li>`)}</ul></section>`}`}</main>`;
 };
@@ -281,7 +281,7 @@ export function ThreadList({ app }) {
   groups.push(["Today", rest.filter((t) => day(t.lastActivityAt) === today)], ["Yesterday", rest.filter((t) => day(t.lastActivityAt) === yesterday)],
     ["Earlier", rest.filter((t) => ![today, yesterday].includes(day(t.lastActivityAt)))]);
   return html`<main class="page">
-    <header class="top"><h1>Threads</h1><${Button} primary icon="plus" onClick=${() => go("new")}>New thread<//></header>
+    <${PageHead} app=${app} title="Threads"><${Button} primary icon="plus" onClick=${() => go("new")}>New thread<//><//>
     <div class="filters"><input type="search" placeholder="Search" aria-label="Search threads" value=${find} onInput=${(event) => setFind(event.target.value)} />
       <div class="switch" role="group" aria-label="Show">${[["all", "All"], ["claude", "Claude"], ["codex", "Codex"]].map(([id, label]) => html`
         <button type="button" key=${id} aria-pressed=${who === id} onClick=${() => setWho(id)}>${label}</button>`)}</div></div>

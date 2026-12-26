@@ -51,6 +51,10 @@ const PATHS = {
   moon: "M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z",
   layers: "M12 3 3 8l9 5 9-5zM3 13l9 5 9-5",
   grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
+  clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  repeat: "M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5",
+  chart: "M5 20V11M12 20V4M19 20v-6",
+  phone: "M7 3h10v18H7zM11 18h2",
   arrow: "M7 17 17 7M9 7h8v8",
   back: "M15 5l-7 7 7 7",
   right: "M9 5l7 7-7 7",
@@ -75,8 +79,8 @@ export const Mark = ({ provider }) =>
   html`<span class="mark">${provider === "claude" ? "Claude" : "Codex"}</span>`;
 
 /** A round badge in the assistant's own color, the same one everywhere. */
-export const Disc = ({ provider, size = 32 }) => html`
-  <span class="disc" data-provider=${provider} style=${{ width: `${size}px`, height: `${size}px` }}><${Icon} name=${provider === "claude" ? "chat" : "terminal"} size=${size / 2} /></span>`;
+export const Disc = ({ provider, icon, size = 32 }) => html`
+  <span class="disc" data-provider=${provider} style=${{ width: `${size}px`, height: `${size}px` }}><${Icon} name=${icon ?? (provider === "claude" ? "chat" : "terminal")} size=${size / 2} /></span>`;
 
 export const STATES = { working: "Working", needs: "Needs you", failed: "Stopped", idle: "" };
 export const State = ({ state }) =>
@@ -113,8 +117,13 @@ export const copy = (text) =>
 // ---- Popups
 
 let openPopups = 0;
-export function Popup({ title, onClose, children, wide, bare }) {
+export function Popup({ title, onClose, children, wide, bare, side }) {
   const ref = useRef(null);
+  const leave = () => {
+    if (ref.current.dataset.leaving) return;
+    ref.current.dataset.leaving = "yes";
+    setTimeout(onClose, 160);
+  };
   useEffect(() => {
     const box = ref.current;
     box.showModal();
@@ -128,14 +137,21 @@ export function Popup({ title, onClose, children, wide, bare }) {
     };
   }, []);
   return html`
-    <dialog ref=${ref} class=${wide ? "wide" : bare ? "bare" : ""} aria-label=${title}
-      onCancel=${(event) => { event.preventDefault(); onClose(); }}
-      onClick=${(event) => event.target === ref.current && onClose()}>
+    <dialog ref=${ref} class=${wide ? "wide" : bare ? "bare" : side ? "side" : ""} aria-label=${title}
+      onCancel=${(event) => { event.preventDefault(); leave(); }}
+      onClick=${(event) => event.target === ref.current && leave()}>
       <div class="popup">
-        ${!bare && html`<header><h2>${title}</h2><${Button} quiet icon="close" label="Close" onClick=${onClose} /></header>`}
+        ${!bare && html`<header><h2>${title}</h2><${Button} quiet icon="close" label="Close" onClick=${leave} /></header>`}
         ${children}
       </div>
     </dialog>`;
+}
+
+/** The time, kept up to date. */
+export function useNow() {
+  const [now, setNow] = useState(new Date());
+  useEffect(() => { const timer = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(timer); }, []);
+  return now;
 }
 
 // ---- Words

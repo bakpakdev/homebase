@@ -1,5 +1,6 @@
 // The files shelf. Every download lands here, and from here it can be dragged into either AI.
 import { ago, api, attempt, Button, desktop, html, Icon, sizeOf, toast, upload, useState } from "/ui.js";
+import { PageHead } from "/motion.js";
 
 /** In the desktop window this is a real file drag, so any page or app accepts it. */
 const drag = (file) => ({
@@ -59,8 +60,8 @@ export function FilesView({ app }) {
     <main class="page narrow" data-over=${over}
       onDragOver=${(event) => { event.preventDefault(); setOver(true); }} onDragLeave=${() => setOver(false)}
       onDrop=${(event) => { event.preventDefault(); setOver(false); takeDrop(event, app.files); }}>
-      <header class="top"><h1>Files</h1>
-        <label class="button"><${Icon} name="plus" /><span>Add files</span><input type="file" multiple hidden onChange=${(event) => add([...event.target.files])} /></label></header>
+      <${PageHead} app=${app} title="Files">
+        <label class="button"><${Icon} name="plus" /><span>Add files</span><input type="file" multiple hidden onChange=${(event) => add([...event.target.files])} /></label><//>
       <p class="muted">Downloads from Claude and Codex land here. Drag one into a thread or into the other AI. They live in Downloads, Homebase</p>
       ${app.files.length ? html`<section class="card"><${FileRows} app=${app} /></section>` : html`<p class="empty">No files yet. Drop some here</p>`}
     </main>`;

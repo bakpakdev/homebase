@@ -40,10 +40,22 @@ export function setupSteps(app) {
       },
     },
     {
-      id: "projects", title: "Add your claude.ai projects", done: settings.pins.length > 0, why: "Each one gets its own button that opens the real project, with its threads and memory",
+      id: "superwall", title: "Add your Superwall proceeds", done: me.proceeds.status === "ok", why: "Home then shows what your apps earn. Homebase can only read it, and the key stays on your computers",
+      status: me.proceeds.message ?? (me.proceeds.status === "ok" ? "Superwall is connected" : "Not connected yet"),
+      todo: ["Open Superwall with the button below, then Settings, API Keys, Create API key", "Under Project access choose All projects", "Under Scopes, uncheck Read in the All row, then check only Read for Projects and Applications",
+        "Under Expires choose how long it should work, then create it", "Copy the key and paste it here"],
+      link: { label: "Open Superwall", url: "https://app.superwall.com" },
+      fields: [{ name: "superwallKey", label: "API key", type: "password" }],
+      save: async (values) => {
+        const { proceeds } = await api("/api/settings", values);
+        if (proceeds.status === "error") throw new Error(proceeds.message);
+      },
+    },
+    {
+      id: "projects", title: "Add your Claude projects", done: settings.pins.length > 0, why: "Each one gets its own button that opens the real project, with its threads and memory",
       status: settings.pins.length ? `Added: ${settings.pins.map((pin) => pin.name).join(", ")}` : "None added yet",
       todo: ["Open the project on claude.ai", "Copy its address from the top of your browser", "Paste it here with a name. Add more later in Customize"],
-      link: { label: "Open claude.ai projects", url: "https://claude.ai/code/projects/browse" },
+      link: { label: "Open your Claude projects", url: "https://claude.ai/code/projects/browse" },
       fields: [{ name: "name", label: "Name" }, { name: "url", label: "Address", placeholder: "https://claude.ai/" }],
       save: async ({ name, url }) => {
         const { settings: next } = await api("/api/settings", { pins: [...settings.pins, { name, url: url.trim() }] });
@@ -66,9 +78,9 @@ export function setupSteps(app) {
   ];
 }
 
-export function Setup({ app, onClose }) {
+export function Setup({ app, start, onClose }) {
   const steps = setupSteps(app);
-  const [id, setId] = useState((steps.find((step) => !step.done) ?? steps[0]).id);
+  const [id, setId] = useState(start ?? (steps.find((step) => !step.done) ?? steps[0]).id);
   const [busy, setBusy] = useState(false);
   const at = steps.findIndex((step) => step.id === id);
   const step = steps[at];

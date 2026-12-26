@@ -1,5 +1,6 @@
 // One project: its threads on every computer, what Claude and Codex remember, and its place in the sidebar.
 import { api, attempt, Button, html, Icon, useEffect, useState } from "/ui.js";
+import { PageHead } from "/motion.js";
 import { Composer, MemoryFiles, ThreadRow } from "/thread.js";
 import { go } from "/app.js";
 import { fileProject } from "/sections.js";
@@ -16,17 +17,17 @@ export function ProjectView({ app, id }) {
   const change = (part) => app.save({ projects: { ...app.settings.projects, [id]: { ...app.settings.projects[id], ...part } } });
   const threads = app.threads.filter((thread) => thread.project.key === id);
   return html`<main class="page">
-    <header class="top">
+    <${PageHead} app=${app} title=${project.name}>
       ${name === null
-        ? html`<h1>${project.name}</h1><${Button} quiet onClick=${() => setName(project.name)}>Rename<//>`
+        ? html`<${Button} onClick=${() => setName(project.name)}>Rename<//>`
         : html`<form class="rename" onSubmit=${(event) => { event.preventDefault(); change({ name: name.trim() }); setName(null); }}>
             <input aria-label="Project name" value=${name} onInput=${(event) => setName(event.target.value)} /><button class="button primary"><span>Save</span></button></form>`}
       ${app.settings.groups.length > 0 && html`<select aria-label="Section" value=${app.settings.groups.find((group) => group.projects.includes(id))?.id ?? ""}
         onChange=${(event) => fileProject(app, id, event.target.value)}><option value="">No section</option>
         ${app.settings.groups.map((group) => html`<option key=${group.id} value=${group.id}>${group.name}</option>`)}</select>`}
-      <${Button} quiet icon="pin" aria-pressed=${project.pinned} onClick=${() => change({ pinned: !project.pinned })}>${project.pinned ? "Unpin" : "Pin"}<//>
-      <${Button} quiet onClick=${() => { change({ hidden: !project.hidden }); if (!project.hidden) go("home"); }}>${project.hidden ? "Show in lists" : "Hide"}<//>
-    </header>
+      <${Button} icon="pin" aria-pressed=${project.pinned} onClick=${() => change({ pinned: !project.pinned })}>${project.pinned ? "Unpin" : "Pin"}<//>
+      <${Button} onClick=${() => { change({ hidden: !project.hidden }); if (!project.hidden) go("home"); }}>${project.hidden ? "Show in lists" : "Hide"}<//>
+    <//>
     <ul class="places">${project.places.map((item) => html`<li key=${item.host}><${Icon} name="monitor" /><b>${item.hostName}</b><span class="muted">${item.root}</span></li>`)}</ul>
     <div class="grid">
       <section class="card" style=${{ "--width": 8 }}><header><h2>Threads</h2></header>

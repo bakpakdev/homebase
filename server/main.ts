@@ -17,10 +17,11 @@ import {
   account, checkPassword, cleanSettings, config, createAccount, endSession, hasSession, isPeerSecret,
   saveConfig, saveSettings, settings, startSession, type Peer,
 } from "./store.ts";
+import { fetchProceeds, SuperwallError } from "./superwall.ts";
 import { accounts, places, readIndex, serveChunk, serveHash, status as syncStatus } from "./sync.ts";
 import { findThread, readThreads } from "./threads.ts";
 import { findTool } from "./tools.ts";
-import { UserError, type Answer, type CalendarEvent, type Mode, type Provider, type Thread } from "./types.ts";
+import { UserError, type Answer, type CalendarEvent, type Mode, type Period, type Proceeds, type Provider, type Sale, type Thread } from "./types.ts";
 
 const PORT = Number(process.env.HOMEBASE_PORT) || 4777;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -48,7 +49,7 @@ async function readCalendar(): Promise<void> {
     calendar = {
       status: "ok",
       message: null,
-      events: eventsBetween(calendarText, new Date(Date.now() - 2 * day), new Date(Date.now() + 32 * day)),
+      events: eventsBetween(calendarText, new Date(Date.now() - 45 * day), new Date(Date.now() + 120 * day)),
     };
   } catch (error) {
     calendar = {
@@ -57,6 +58,29 @@ async function readCalendar(): Promise<void> {
       events: calendar.events,
     };
   }
+}
+
+let proceeds: { status: "off" | "ok" | "error"; message: string | null; periods: Record<Period, Proceeds> | null; activity: Sale[] } = {
+  status: "off", message: null, periods: null, activity: [],
+};
+let proceedsAt = 0;
+let proceedsFor = "";
+
+async function readProceeds(): Promise<void> {
+  const key = settings.superwallKey;
+  if (key === proceedsFor && Date.now() - proceedsAt < 5 * 60_000) return;
+  // Another account's numbers must not stay on screen.
+  if (key !== proceedsFor) proceeds = { status: "off", message: null, periods: null, activity: [] };
+  proceedsAt = Date.now();
+  proceedsFor = key;
+  if (!key) return;
+  let next: typeof proceeds;
+  try {
+    next = { status: "ok", message: null, ...(await fetchProceeds(key)) };
+  } catch (error) {
+    next = { ...proceeds, status: "error", message: error instanceof SuperwallError ? error.message : "Could not reach Superwall" };
+  }
+  if (key === settings.superwallKey) proceeds = next;
 }
 
 let codexMeters: Meter[] = [];
@@ -120,6 +144,7 @@ async function here() {
     port: PORT,
     threads: await threadsNow(),
     calendar,
+    proceeds,
     tools,
     models,
     usage: [...claudeMeters, ...codexMeters],
@@ -127,6 +152,9 @@ async function here() {
     settings,
   };
 }
+
+/** The page never needs the Superwall key, so it never gets it. */
+const pageSettings = () => ({ ...settings, superwallKey: undefined });
 
 // ---- Web server
 
@@ -217,16 +245,16 @@ const open: Record<string, Handler> = {
 };
 
 const api: Record<string, Handler> = {
-  "GET /api/here": here,
+  "GET /api/here": async (request) => ({ ...(await here()), ...(!isPeerSecret(bearerOf(request)) && { settings: pageSettings() }) }),
   "GET /api/state": async () => {
     const mine = await here();
     return {
       me: config.id,
       username: account?.username,
-      settings,
+      settings: pageSettings(),
       hosts: [
-        { ...mine, online: true },
-        ...config.peers.map((peer) => ({ threads: [], usage: [], ...peerState(peer.id), id: peer.id, name: peer.name, url: peer.url, online: !!peerState(peer.id) })),
+        { ...mine, settings: undefined, online: true },
+        ...config.peers.map((peer) => ({ threads: [], usage: [], ...peerState(peer.id), settings: undefined, id: peer.id, name: peer.name, url: peer.url, online: !!peerState(peer.id) })),
       ],
     };
   },
@@ -306,11 +334,12 @@ const api: Record<string, Handler> = {
     return { ok: true };
   },
   "POST /api/settings": async (request) => {
-    const before = settings.calendarUrl;
+    const before = settings;
     saveSettings({ ...cleanSettings(await body(request), settings), updatedAt: Date.now() });
-    if (settings.calendarUrl !== before) await readCalendar();
+    if (settings.calendarUrl !== before.calendarUrl) await readCalendar();
+    if (settings.superwallKey !== before.superwallKey) await readProceeds();
     emit({ type: "settings" });
-    return { settings, calendar };
+    return { settings: pageSettings(), calendar, proceeds };
   },
   "POST /api/computer": async (request) => {
     const input = await body(request);
@@ -514,7 +543,7 @@ const every = (ms: number, job: () => unknown) => {
 };
 every(3000, look);
 every(60_000, async () => {
-  await Promise.all([readCalendar(), readTools()]);
+  await Promise.all([readCalendar(), readProceeds(), readTools()]);
   listenWide(); // Tailscale may have connected since.
   emit({ type: "board" });
 });

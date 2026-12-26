@@ -83,10 +83,12 @@ export const tabSection = (tab, groups, threads) =>
 export function openTab(tabs, hash, { groups, threads, id }) {
   const section = sectionOf(hash, groups, threads) ?? (groups.some((group) => group.id === tabs.section) ? tabs.section : "");
   const at = (list, tab) => ({ list, section, at: tab, last: { ...tabs.last, [section]: tab } });
-  if (["home", "section"].includes(readHash(hash).name)) return at(tabs.list, null);
+  const { name } = readHash(hash);
+  if (["home", "section"].includes(name)) return at(tabs.list, null);
   const same = tabs.list.filter((tab) => tab.hash === hash && tabSection(tab, groups, threads) === section);
   const found = same.find((tab) => tab.id === tabs.at) ?? same[0];
   if (found) return at(tabs.list, found.id);
+  if (name === "side") return at(tabs.list, null);
   const tab = { id, hash, section, title: "", url: "" };
   // An empty new tab turns into whatever is opened from it.
   const empty = tabs.list.findIndex((item) => item.id === tabs.at && item.hash === "#/new");
@@ -108,6 +110,110 @@ export function moveTab(tabs, id, before) {
   const list = tabs.list.toSpliced(from, 1);
   return { ...tabs, list: list.toSpliced(to, 0, tabs.list[from]) };
 }
+
+// ---- Screens next to each other
+// A tab with several screens has `panes`: [{ id, hash, title, url }]. An empty hash is a screen you still have to pick.
+
+export const MOST = 6;
+
+/** Puts another screen next to the open one. */
+export function addPane(tabs, root, id) {
+  const open = tabs.list.find((tab) => tab.id === tabs.at);
+  const empty = { id, hash: "", title: "", url: "" };
+  if (open?.panes) return open.panes.length >= MOST ? tabs : withPanes(tabs, open.id, [...open.panes, empty]);
+  // The first screen keeps its id, so a Claude or Codex page in it stays as it is.
+  const first = open ?? { id: `${id}a`, hash: root, title: "", url: "" };
+  const tab = { id: first.id, hash: `#/side/${first.id}`, section: tabs.section, title: "", url: "", panes: [{ id: first.id, hash: first.hash, title: first.title, url: first.url }, empty] };
+  const list = open ? tabs.list.map((item) => (item === open ? tab : item)) : [...tabs.list, tab];
+  return { ...tabs, list, at: tab.id, last: { ...tabs.last, [tabs.section]: tab.id } };
+}
+
+const withPanes = (tabs, id, panes) => ({ ...tabs, list: tabs.list.map((tab) => (tab.id === id ? { ...tab, panes } : tab)) });
+
+export const setPane = (tabs, id, part) => {
+  const tab = tabs.list.find((item) => item.panes?.some((pane) => pane.id === id));
+  return tab ? withPanes(tabs, tab.id, tab.panes.map((pane) => (pane.id === id ? { ...pane, ...part } : pane))) : tabs;
+};
+
+/** Takes one screen away. The last one left becomes an ordinary tab again. */
+export function closePane(tabs, id) {
+  const tab = tabs.list.find((item) => item.panes?.some((pane) => pane.id === id));
+  if (!tab) return tabs;
+  const panes = tab.panes.filter((pane) => pane.id !== id);
+  if (panes.length > 1) return withPanes(tabs, tab.id, panes);
+  const { hash, ...rest } = panes[0];
+  const root = !hash || ["home", "section"].includes(readHash(hash).name);
+  const left = root ? null : { ...rest, hash, section: tab.section };
+  const list = tabs.list.flatMap((item) => (item === tab ? (left ? [left] : []) : [item]));
+  return { ...tabs, list, at: tabs.at === tab.id ? (left?.id ?? null) : tabs.at };
+}
+
+export const COLORS = ["#3f7d5a", "#2f6f8f", "#4f63b8", "#a2563f", "#a07a1f", "#96456e", "#5c6470"];
+/** A section's color. Until you pick one it goes by its place in the list, starting after Home's green. */
+export const colorOf = (groups, group) => group.color ?? COLORS[(groups.indexOf(group) + 1) % COLORS.length];
+
+/** The app as one section sees it: its own threads, projects, events and earnings. Without a section, everything. */
+export function narrow(app, group) {
+  if (!group) return app;
+  const words = (group.words ?? "").toLowerCase().split(",").map((word) => word.trim()).filter(Boolean);
+  return {
+    ...app,
+    threads: app.threads.filter((thread) => group.projects.includes(thread.project.key)),
+    projects: app.projects.filter((project) => group.projects.includes(project.key)),
+    pins: app.pins.filter((pin) => group.pins.includes(pin.url)),
+    events: words.length ? app.events.filter((event) => words.some((word) => event.title.toLowerCase().includes(word))) : app.events,
+    me: { ...app.me, proceeds: narrowProceeds(app.me.proceeds, group) },
+  };
+}
+
+const plain = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+/** The Superwall apps of a section. Until you pick them, the ones that share its name. */
+export const earnersOf = (group, apps) => group.apps ?? apps.filter((app) => plain(app.name) === plain(group.name)).map((app) => app.id);
+
+/** One period with only these apps in it, added up again. */
+export function pickApps(period, ids) {
+  const apps = period.apps.filter((app) => ids.includes(app.id));
+  const all = (key) => apps.reduce((sum, app) => sum + app[key], 0);
+  return { ...period, apps, ...Object.fromEntries(["total", "before", "users", "usersBefore", "sales", "salesBefore"].map((key) => [key, all(key)])),
+    days: period.days.map((_, at) => apps.reduce((sum, app) => sum + (app.days[at] ?? 0), 0)) };
+}
+
+function narrowProceeds(proceeds, group) {
+  if (!proceeds.periods) return proceeds;
+  const ids = earnersOf(group, proceeds.periods.month.apps);
+  if (!ids.length) return { periods: null, message: null, choose: true };
+  return { ...proceeds, activity: proceeds.activity.filter((sale) => ids.includes(sale.app)),
+    periods: Object.fromEntries(Object.entries(proceeds.periods).map(([name, period]) => [name, pickApps(period, ids)])) };
+}
+
+// ---- Calendar
+
+/** Where each timed event goes in one day's column: hours from midnight, and side by side when they overlap. */
+export function layDay(events, day) {
+  const midnight = new Date(day.getFullYear(), day.getMonth(), day.getDate());
+  const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+  const hour = (date) => date.getHours() + date.getMinutes() / 60;
+  const placed = events.filter((event) => !event.allDay).map((event) => {
+    const from = new Date(event.start), to = new Date(event.end);
+    const start = Math.min(23.5, from < midnight ? 0 : hour(from));
+    // Even a short event needs room for its name.
+    return { event, start, end: Math.max(start + 0.5, to >= next ? 24 : hour(to)) };
+  }).sort((a, b) => a.start - b.start || b.end - a.end);
+  let lanes = [], together = [];
+  const settle = () => { for (const item of together) item.lanes = lanes.length; lanes = []; together = []; };
+  for (const item of placed) {
+    if (lanes.every((end) => end <= item.start)) settle();
+    const free = lanes.findIndex((end) => end <= item.start);
+    item.lane = free < 0 ? lanes.length : free;
+    lanes[item.lane] = item.end;
+    together.push(item);
+  }
+  settle();
+  return placed;
+}
+
+/** The same event has the same color every week. */
+export const tintOf = (title) => [...title].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) >>> 0, 7) % 7;
 
 // ---- Home
 
