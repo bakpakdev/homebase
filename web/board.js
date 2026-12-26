@@ -54,7 +54,8 @@ export function mergeEvents(hosts) {
 
 // ---- Sections and tabs
 // tabs = { section, at, list: [{ id, hash, section, title, url }], last: { [section]: tab id } }
-// A section of "" is Home. `at` is null on the first tab, which is Home or the section's own page.
+// A section of "" is Home. It shows no tabs: one page at a time, and Claude or Codex pages wait out of sight.
+// `at` is null on the first tab, which is Home or the section's own page.
 
 export const readHash = (hash) => {
   const [name, ...args] = (hash || "").replace(/^#\/?/, "").split("/").map(decodeURIComponent);
@@ -90,6 +91,11 @@ export function openTab(tabs, hash, { groups, threads, id }) {
   if (found) return at(tabs.list, found.id);
   if (name === "side") return at(tabs.list, null);
   const tab = { id, hash, section, title: "", url: "" };
+  if (!section) {
+    const old = tabs.list.filter((item) => tabSection(item, groups, threads) === "");
+    const kept = old.filter((item) => ["claude", "codex"].includes(readHash(item.hash).name)).slice(-3);
+    return at([...tabs.list.filter((item) => !old.includes(item) || kept.includes(item)), tab], id);
+  }
   // An empty new tab turns into whatever is opened from it.
   const empty = tabs.list.findIndex((item) => item.id === tabs.at && item.hash === "#/new");
   return at(empty < 0 ? [...tabs.list, tab] : tabs.list.with(empty, tab), id);

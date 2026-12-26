@@ -5,7 +5,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { CalendarError, eventsBetween, fetchCalendar } from "./calendar.ts";
+import { CalendarError, eventDetails, eventsBetween, fetchCalendar } from "./calendar.ts";
 import { claudeHistory, claudeMeters, sendClaude } from "./claude.ts";
 import { codexHistory, codexModels, codexUsage, sendCodex, stopCodex, type Meter } from "./codex.ts";
 import { FILES, listFiles, openFile, removeFile, saveFile, shelfPath } from "./files.ts";
@@ -18,6 +18,7 @@ import {
   saveConfig, saveSettings, settings, startSession, type Peer,
 } from "./store.ts";
 import { fetchProceeds, SuperwallError } from "./superwall.ts";
+import { accessToken, finishSignIn, signedIn, signOut, startSignIn } from "./superwall-account.ts";
 import { accounts, places, readIndex, serveChunk, serveHash, status as syncStatus } from "./sync.ts";
 import { findThread, readThreads } from "./threads.ts";
 import { findTool } from "./tools.ts";
@@ -63,11 +64,14 @@ async function readCalendar(): Promise<void> {
 let proceeds: { status: "off" | "ok" | "error"; message: string | null; periods: Record<Period, Proceeds> | null; activity: Sale[] } = {
   status: "off", message: null, periods: null, activity: [],
 };
+/** The page and code to approve while someone signs in to Superwall. */
+let approval: { url: string; code: string; until: number } | null = null;
+const proceedsSource = () => settings.superwallKey || (signedIn() ? "account" : "");
 let proceedsAt = 0;
 let proceedsFor = "";
 
 async function readProceeds(): Promise<void> {
-  const key = settings.superwallKey;
+  const key = proceedsSource();
   if (key === proceedsFor && Date.now() - proceedsAt < 5 * 60_000) return;
   // Another account's numbers must not stay on screen.
   if (key !== proceedsFor) proceeds = { status: "off", message: null, periods: null, activity: [] };
@@ -76,11 +80,30 @@ async function readProceeds(): Promise<void> {
   if (!key) return;
   let next: typeof proceeds;
   try {
-    next = { status: "ok", message: null, ...(await fetchProceeds(key)) };
+    next = { status: "ok", message: null, ...(await fetchProceeds(settings.superwallKey || (await accessToken()))) };
   } catch (error) {
     next = { ...proceeds, status: "error", message: error instanceof SuperwallError ? error.message : "Could not reach Superwall" };
   }
-  if (key === settings.superwallKey) proceeds = next;
+  if (key === proceedsSource()) proceeds = next;
+}
+
+/** Waits for the approval in the browser, then shows the numbers. */
+async function waitForSignIn(mine: NonNullable<typeof approval>): Promise<void> {
+  let failed: string | null = null;
+  try {
+    while (approval === mine && Date.now() < mine.until && !(await finishSignIn()));
+    if (approval === mine && !signedIn()) failed = "The Superwall sign-in ran out of time. Try again";
+  } catch (error) {
+    failed = error instanceof SuperwallError ? error.message : "Could not sign in to Superwall";
+  }
+  if (approval !== mine) return;
+  // The new sign-in takes the place of a key.
+  if (!failed && settings.superwallKey) saveSettings({ ...settings, superwallKey: "", updatedAt: Date.now() });
+  proceedsFor = "";
+  await readProceeds();
+  if (failed && !proceeds.periods) proceeds = { ...proceeds, message: failed };
+  approval = null;
+  emit({ type: "settings" });
 }
 
 let codexMeters: Meter[] = [];
@@ -144,7 +167,7 @@ async function here() {
     port: PORT,
     threads: await threadsNow(),
     calendar,
-    proceeds,
+    proceeds: { ...proceeds, signIn: approval && { url: approval.url, code: approval.code } },
     tools,
     models,
     usage: [...claudeMeters, ...codexMeters],
@@ -333,6 +356,11 @@ const api: Record<string, Handler> = {
     await removeFile(String((await body(request)).name ?? ""));
     return { ok: true };
   },
+  "GET /api/event": async (_request, url) => {
+    const details = calendarText && eventDetails(calendarText, url.searchParams.get("id") ?? "");
+    if (!details) throw new UserError("That event is no longer in your calendar", 404);
+    return details;
+  },
   "POST /api/settings": async (request) => {
     const before = settings;
     saveSettings({ ...cleanSettings(await body(request), settings), updatedAt: Date.now() });
@@ -340,6 +368,23 @@ const api: Record<string, Handler> = {
     if (settings.superwallKey !== before.superwallKey) await readProceeds();
     emit({ type: "settings" });
     return { settings: pageSettings(), calendar, proceeds };
+  },
+  "POST /api/superwall": async (request) => {
+    if ((await body(request)).signedIn === true) {
+      try {
+        approval = await startSignIn();
+      } catch (error) {
+        throw new UserError(error instanceof SuperwallError ? error.message : "Could not sign in to Superwall");
+      }
+      void waitForSignIn(approval);
+    } else {
+      approval = null;
+      await signOut();
+      if (settings.superwallKey) saveSettings({ ...settings, superwallKey: "", updatedAt: Date.now() });
+      await readProceeds();
+    }
+    emit({ type: "settings" });
+    return { signIn: approval };
   },
   "POST /api/computer": async (request) => {
     const input = await body(request);

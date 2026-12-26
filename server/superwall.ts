@@ -41,8 +41,8 @@ async function ask<T>(key: string, address: string): Promise<T> {
     redirect: "error",
     signal: AbortSignal.timeout(30_000),
   });
-  if (response.status === 401) throw new SuperwallError("Superwall did not accept that key. It may be mistyped or expired");
-  if (response.status === 403) throw new SuperwallError("That key needs Read for Projects and Applications in Superwall");
+  if (response.status === 401) throw new SuperwallError("Superwall did not accept that. Sign in again, or check the key");
+  if (response.status === 403) throw new SuperwallError("Superwall did not allow reading Projects and Applications");
   if (!response.ok) throw new SuperwallError(`Superwall answered with ${response.status}`);
   return (await response.json()) as T;
 }
@@ -65,7 +65,7 @@ const PLATFORMS: Record<string, string> = { IOS: "iPhone", ANDROID: "Android", W
 /** What every app earned, for each period. Only reads; nothing here changes anything in Superwall. */
 export async function fetchProceeds(input: string): Promise<{ periods: Record<Period, Proceeds>; activity: Sale[] }> {
   const key = input.trim();
-  if (key.startsWith("pk_")) throw new SuperwallError("That is an app's public key. Make one under Settings, API Keys instead");
+  if (key.startsWith("pk_")) throw new SuperwallError("That is an app's public key, which cannot read earnings. Sign in with Superwall instead");
   if (!/^[\w.-]+$/.test(key)) throw new SuperwallError("That does not look like a Superwall key");
   const { data } = await ask<{ data: ProjectEntry[] }>(key, "projects?limit=100");
   const owners = [...new Set(data.map((project) => project.organization_id))];

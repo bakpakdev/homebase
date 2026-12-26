@@ -64,6 +64,17 @@ export interface CalendarEvent {
   end: string;
   allDay: boolean;
   location: string | null;
+  /** Where to join, when it is a video meeting. */
+  meeting: string | null;
+}
+
+/** The rest of an event, read when you open it. */
+export interface EventDetails {
+  notes: string;
+  guests: { name: string; answer: "yes" | "no" | "maybe" | "waiting"; host: boolean }[];
+  files: { name: string; url: string }[];
+  link: string | null;
+  repeats: string | null;
 }
 
 export type Period = "day" | "week" | "month";

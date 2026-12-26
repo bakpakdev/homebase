@@ -2,6 +2,7 @@
 import { layDay, tintOf } from "/board.js";
 import { go } from "/app.js";
 import { PageHead } from "/motion.js";
+import { JoinButton } from "/event.js";
 import { draft } from "/thread.js";
 import { Button, clock, eventsOn, html, Icon, toast, useEffect, useNow, useRef, useState } from "/ui.js";
 
@@ -43,7 +44,7 @@ export function Month({ app, small, onPick, picked }) {
         return html`<button type="button" key=${+day} class="date" data-out=${day.getMonth() !== first.getMonth()} data-today=${same(day, now)} aria-pressed=${!!picked && same(day, picked)}
           aria-label=${`${day.toLocaleDateString([], { month: "long", day: "numeric" })}, ${events.length} events`} data-tip=${events.length ? events.slice(0, 6).map((event) => `${event.title}${event.allDay ? "" : `, ${clock(event.start)}`}`).join("\n") : null}
           onClick=${() => (onPick ? onPick(day) : go("calendar"))}>
-          <b>${day.getDate()}</b>${small ? events.length > 0 && html`<i class="has"></i>` : html`${events.slice(0, 3).map((event) => html`<span class="hue" key=${event.id} data-hue=${tintOf(event.title)}>${event.title}</span>`)}${events.length > 3 && html`<small>${events.length - 3} more</small>`}`}</button>`;
+          <b>${day.getDate()}</b>${small ? events.length > 0 && html`<i class="has"></i>` : html`${events.slice(0, 3).map((event) => html`<span class="hue" key=${event.id} data-hue=${tintOf(event.title)} onClick=${(click) => { click.stopPropagation(); app.popup({ event }); }}>${event.title}</span>`)}${events.length > 3 && html`<small>${events.length - 3} more</small>`}`}</button>`;
       })}
     </div></div>`;
 }
@@ -67,13 +68,13 @@ function Week({ app, day, narrow, onPick }) {
     <div class="hours" ref=${box}>
       <div class="heads"><div class="day-names">${week.map((date) => html`<button type="button" class="day-name" key=${+date} data-today=${same(date, now)} aria-pressed=${same(date, day)} onClick=${() => onPick(date)}>
           <span>${date.toLocaleDateString([], { weekday: "short" })}</span> <b>${date.getDate()}</b></button>`)}</div>
-        ${whole.some((list) => list.length) && html`<div class="all-days">${whole.map((list, i) => html`<div key=${i}>${list.map((event) => html`<span class="hue" key=${event.id} data-hue=${tintOf(event.title)} data-tip=${note(event)}>${event.title}</span>`)}</div>`)}</div>`}</div>
+        ${whole.some((list) => list.length) && html`<div class="all-days">${whole.map((list, i) => html`<div key=${i}>${list.map((event) => html`<button type="button" class="hue" key=${event.id} data-hue=${tintOf(event.title)} data-tip=${note(event)} onClick=${() => app.popup({ event })}>${event.title}</button>`)}</div>`)}</div>`}</div>
       <div class="day-columns" key=${key}>
         ${days.map((date, column) => html`<div class="day-column" key=${+date} data-off=${[0, 6].includes(date.getDay())}>
           ${Array.from({ length: 24 }, (_, hour) => html`<button type="button" class="slot" key=${hour} tabindex="-1" aria-label=${`Add an event at ${hourName(hour)}`} onClick=${() => addEvent(date, hour)}><${Icon} name="plus" /></button>`)}
-          ${placed[column].map(({ event, start, end, lane, lanes }, i) => html`<article class="meet hue" key=${event.id} data-hue=${tintOf(event.title)} data-size=${end - start < 0.75 ? "short" : end - start < 1.25 ? "hour" : "long"} data-past=${new Date(event.end) < now} data-tip=${note(event)}
+          ${placed[column].map(({ event, start, end, lane, lanes }, i) => html`<button type="button" class="meet hue" key=${event.id} onClick=${() => app.popup({ event })} data-hue=${tintOf(event.title)} data-size=${end - start < 0.75 ? "short" : end - start < 1.25 ? "hour" : "long"} data-past=${new Date(event.end) < now} data-tip=${note(event)}
             style=${{ "--i": column + i, top: `${start * HOUR + 2}px`, height: `${(end - start) * HOUR - 4}px`, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` }}>
-            <strong>${event.title}</strong><span>${span(event)}</span>${event.location && html`<small>${event.location}</small>`}</article>`)}
+            <strong>${event.title}</strong><span>${span(event)}</span>${event.meeting ? html`<small class="online"><${Icon} name="video" size=${14} />Online</small>` : event.location && html`<small>${event.location}</small>`}</button>`)}
           ${same(date, now) && html`<i class="now-line" style=${{ top: `${(now.getHours() + now.getMinutes() / 60) * HOUR}px` }}></i>`}
         </div>`)}
         <div class="hour-names">${Array.from({ length: 23 }, (_, i) => !(days.some((date) => same(date, now)) && Math.abs(now.getHours() + now.getMinutes() / 60 - i - 1) < 0.35) && html`<span key=${i} style=${{ top: `${(i + 1) * HOUR}px` }}>${hourName(i + 1)}</span>`)}
@@ -88,8 +89,8 @@ function Upcoming({ app }) {
   const today = (event) => { const at = new Date(event.start); return same(at, now) ? "Today" : same(at, plus(now, 1)) ? "Tomorrow" : at.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }); };
   const next = app.events.filter((event) => new Date(event.end) > now).toSorted((a, b) => a.start.localeCompare(b.start)).slice(0, 4);
   return html`<section class="card"><header><h2>Coming up</h2></header>
-    ${next.length ? html`<ul class="coming">${next.map((event, at) => html`<li class="hue" key=${event.id} data-hue=${tintOf(event.title)} data-tip=${note(event)} style=${{ "--i": at }}><i><${Icon} name="calendar" /></i>
-      <span><strong>${event.title}</strong><small>${today(event)}, ${event.allDay ? "all day" : clock(event.start)}</small></span></li>`)}</ul>` : html`<p class="empty">Nothing planned</p>`}</section>`;
+    ${next.length ? html`<ul class="coming">${next.map((event, at) => html`<li class="hue" key=${event.id} data-hue=${tintOf(event.title)} data-tip=${note(event)} style=${{ "--i": at }}><button type="button" onClick=${() => app.popup({ event })}><i><${Icon} name=${event.meeting ? "video" : "calendar"} /></i>
+      <span><strong>${event.title}</strong><small>${today(event)}, ${event.allDay ? "all day" : clock(event.start)}</small></span></button>${event.meeting && html`<${JoinButton} event=${event} />`}</li>`)}</ul>` : html`<p class="empty">Nothing planned</p>`}</section>`;
 }
 
 /** Hands the days on screen to Claude or Codex, with your question on top. You still press send. */

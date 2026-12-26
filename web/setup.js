@@ -40,15 +40,19 @@ export function setupSteps(app) {
       },
     },
     {
-      id: "superwall", title: "Add your Superwall proceeds", done: me.proceeds.status === "ok", why: "Home then shows what your apps earn. Homebase can only read it, and the key stays on your computers",
-      status: me.proceeds.message ?? (me.proceeds.status === "ok" ? "Superwall is connected" : "Not connected yet"),
-      todo: ["Open Superwall with the button below, then Settings, API Keys, Create API key", "Under Project access choose All projects", "Under Scopes, uncheck Read in the All row, then check only Read for Projects and Applications",
-        "Under Expires choose how long it should work, then create it", "Copy the key and paste it here"],
-      link: { label: "Open Superwall", url: "https://app.superwall.com" },
-      fields: [{ name: "superwallKey", label: "API key", type: "password" }],
-      save: async (values) => {
-        const { proceeds } = await api("/api/settings", values);
-        if (proceeds.status === "error") throw new Error(proceeds.message);
+      id: "superwall", title: "Add your Superwall proceeds", done: me.proceeds.status === "ok", why: "Home then shows what your apps earn. Homebase only reads your numbers. The sign-in is kept on this computer",
+      status: me.proceeds.signIn ? "Waiting for you to approve in the browser" : (me.proceeds.message ?? (me.proceeds.status === "ok" ? "Superwall is connected" : "Not connected yet")),
+      todo: me.proceeds.signIn ? ["Superwall is open in your browser. Sign in there if it asks", `Check that it shows the code ${me.proceeds.signIn.code}, then approve`, "Come back here. Your numbers show up by themselves"]
+        : ["Press the button below. Superwall opens in your browser", "Sign in the way you always do, and approve"],
+      link: me.proceeds.signIn && { label: "Open the page again", url: me.proceeds.signIn.url },
+      action: !me.proceeds.signIn && { label: "Sign in with Superwall", run: () => api("/api/superwall", { signedIn: true }) },
+      other: {
+        title: "Use a key instead", text: "A key you make in Superwall under Settings, API Keys can be limited to Read for Projects and Applications. It also reaches your linked computers",
+        fields: [{ name: "superwallKey", label: "API key", type: "password" }],
+        save: async (values) => {
+          const { proceeds } = await api("/api/settings", values);
+          if (proceeds.status === "error") throw new Error(proceeds.message);
+        },
       },
     },
     {
@@ -89,6 +93,9 @@ export function Setup({ app, start, onClose }) {
     if ((await attempt(async () => { await job(); return true; }))) await app.load();
     setBusy(false);
   };
+  const fill = ({ fields, save }) => html`<form key=${step.id} class="fields" onSubmit=${(event) => { event.preventDefault(); const values = Object.fromEntries(new FormData(event.target)); work(() => save(values)); }}>
+    ${fields.map((field) => html`<label key=${field.name}>${field.label}<input name=${field.name} type=${field.type ?? "text"} placeholder=${field.placeholder ?? ""} required autocomplete="off" /></label>`)}
+    <button class="button primary" disabled=${busy}><span>${busy ? "Checking" : "Save"}</span></button></form>`;
   return html`<${Popup} title="Set up Homebase" onClose=${onClose}>
     <ol class="steps">${steps.map((item) => html`<li key=${item.id}><button type="button" aria-label=${item.title} aria-current=${item.id === id ? "step" : null} data-done=${item.done} onClick=${() => setId(item.id)}></button></li>`)}</ol>
     <small>Step ${at + 1} of ${steps.length}</small>
@@ -96,10 +103,9 @@ export function Setup({ app, start, onClose }) {
     ${!step.done && html`<ol class="todo">${step.todo.map((text) => html`<li key=${text}>${text}</li>`)}</ol>
       ${step.commands?.map((command) => html`<div class="command" key=${command.text}><small>${command.label}</small><code>${command.text}</code><${Button} onClick=${() => copy(command.text)}>Copy<//></div>`)}
       ${step.link && html`<a class="button" href=${step.link.url} target="_blank" rel="noopener"><span>${step.link.label}</span><${Icon} name="arrow" /></a>`}
-      ${step.action && html`<div><${Button} primary disabled=${busy} onClick=${() => work(step.action.run)}>${step.action.label}<//></div>`}
-      ${step.fields && html`<form key=${step.id} class="fields" onSubmit=${(event) => { event.preventDefault(); const values = Object.fromEntries(new FormData(event.target)); work(() => step.save(values)); }}>
-        ${step.fields.map((field) => html`<label key=${field.name}>${field.label}<input name=${field.name} type=${field.type ?? "text"} placeholder=${field.placeholder ?? ""} required autocomplete="off" /></label>`)}
-        <button class="button primary" disabled=${busy}><span>${busy ? "Checking" : "Save"}</span></button></form>`}`}
+      ${step.action && html`<div><${Button} primary disabled=${busy} onClick=${() => work(step.action.run)}>${busy ? "One moment" : step.action.label}<//></div>`}
+      ${step.fields && fill(step)}
+      ${step.other && html`<details key=${step.id}><summary>${step.other.title}</summary><p class="muted">${step.other.text}</p>${fill(step.other)}</details>`}`}
     <p class="status" data-done=${step.done}><${Icon} name=${step.done ? "check" : "steps"} />${step.status}</p>
     <footer>${at > 0 && html`<${Button} onClick=${() => setId(steps[at - 1].id)}>Back<//>`}
       <${Button} primary=${step.done} onClick=${() => (at === steps.length - 1 ? onClose() : setId(steps[at + 1].id))}>${at === steps.length - 1 ? "Finish" : step.done ? "Next" : "Skip for now"}<//></footer>

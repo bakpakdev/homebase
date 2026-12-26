@@ -123,8 +123,8 @@ export function ProceedsView({ app }) {
   const { periods, message, choose, activity } = app.me.proceeds;
   if (!periods) return html`<main class="page"><${PageHead} app=${app} title="Proceeds" />
     <section class="card earned hollow"><${Icon} name="chart" size=${32} /><h2>${choose ? `Which apps belong to ${app.section.name}?` : (message ?? "See what your apps earn")}</h2>
-      <p>${choose ? "Pick them once, and this page shows only those" : "Connect Superwall once. Homebase can only read it, and the key stays on your own computers"}</p>
-      <${Button} onClick=${() => app.popup(choose ? { section: app.section.id } : { setup: "superwall" })}>${choose ? "Pick apps" : message ? "Check the key" : "Connect Superwall"}<//></section></main>`;
+      <p>${choose ? "Pick them once, and this page shows only those" : "Sign in with Superwall once. Homebase only reads your numbers and never changes anything"}</p>
+      <${Button} onClick=${() => app.popup(choose ? { section: app.section.id } : { setup: "superwall" })}>${choose ? "Pick apps" : message ? "Try again" : "Connect Superwall"}<//></section></main>`;
   const all = periods[period];
   const focus = all.apps.find((item) => item.id === only);
   const see = (item) => (focus ? pickApps(item, [focus.id]) : item);

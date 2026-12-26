@@ -3,13 +3,14 @@
 A personal dashboard for Claude and Codex. The owner changes it by asking you, so keep it small and easy to change.
 
 - `web/` is the page: plain JavaScript with Preact and `htm`, no build step. Saving a file here reloads the window.
-  - `home.js` holds the cards on Home, `thread.js` the conversations, `sections.js` the tabs and sidebar sections (their rules are in `board.js`), `find.js` the search box, `calendar.js` the calendar, `proceeds.js` the Superwall page, `motion.js` how things move and the hover notes (`data-tip`), `style.css` the look. Colors and sizes are variables at the top of `style.css`.
+  - `home.js` holds the cards on Home, `thread.js` the conversations, `sections.js` the tabs and sidebar sections (their rules are in `board.js`), `find.js` the search box, `calendar.js` the calendar, `event.js` one event, `proceeds.js` the Superwall page, `motion.js` how things move and the hover notes (`data-tip`), `style.css` the look. Colors and sizes are variables at the top of `style.css`.
   - A section shows the same pages as Home, cut down to its projects, apps and calendar words by `narrow` in `board.js`. New pages take that `app` object, so they follow the section by themselves.
+  - Home shows no tabs, only one page at a time. Tabs and Split are for sections.
   - A tab can hold up to six screens (`panes`). A page can be as narrow as one of them, so size things with `@container screen`, not the window.
   - Every page starts with `PageHead` and is made of `.card`s, so the whole app looks the same.
   - `custom.css` is the owner's own styling and loads last.
 - `server/` runs on the computer: TypeScript that Node runs directly, so only syntax that can be stripped (no enums, no parameter properties).
-  - `claude.ts` and `codex.ts` run turns, `sync.ts` copies threads and memory between computers, `store.ts` holds settings and the account, `superwall.ts` reads what the apps earned. Never send the Superwall key to the page, and never write to Superwall.
+  - `claude.ts` and `codex.ts` run turns, `sync.ts` copies threads and memory between computers, `store.ts` holds settings and the account, `superwall.ts` reads what the apps earned, `superwall-account.ts` signs in through Superwall's own tool. That sign-in can change things in Superwall, so never write with it, and never send it or the key to the page.
   - A new card needs its name in `store.ts` (`CARDS`) and its code in `web/home.js` (`CARDS`, `CARD_NAMES`). Raise `HOME` in `store.ts` only when saved arrangements must start over.
 - `desktop/` is the window, which draws the real claude.ai and Codex pages. After changing `server/` or `desktop/`, the owner presses Restart in Customize.
 

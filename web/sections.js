@@ -61,6 +61,7 @@ export function useTabs(board) {
     const all = [null, ...here];
     const at = Math.max(0, all.findIndex((tab) => tab?.id === tabs.at));
     if (key === "new") location.hash = "#/new";
+    else if (!section) { if (key === "close") location.hash = "#/home"; }
     else if (key === "close") { if (tabs.at) close(tabs.at); }
     else if (key === "next") show(all[(at + 1) % all.length]);
     else if (key === "back") show(all[(at - 1 + all.length) % all.length]);
@@ -112,6 +113,7 @@ export function describe(tab, app) {
   return { label, thread, icon: ICONS[name] ?? "arrow" };
 }
 
+/** Only inside a section. */
 export function TabStrip({ app, tabs }) {
   const [held, setHeld] = useState(null);
   const strip = useRef(null);

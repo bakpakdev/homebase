@@ -17,7 +17,7 @@ const { parseClaude, parseCodex } = await import("../server/threads.ts");
 const { originOf, remoteKey } = await import("../server/projects.ts");
 const { isTailscale, peerUrl } = await import("../server/peers.ts");
 const { freePath, safeName } = await import("../server/files.ts");
-const { eventsBetween } = await import("../server/calendar.ts");
+const { eventDetails, eventsBetween } = await import("../server/calendar.ts");
 const { fetchProceeds } = await import("../server/superwall.ts");
 const { readItem, readLines } = await import("../server/codex.ts");
 const board = await import("../web/board.js" as string);
@@ -137,6 +137,12 @@ test("tabs open in the section of their project and move with it", () => {
   assert.equal(board.tabSection(tabs.list[0], groups, threads), "");
 });
 
+test("Home keeps one page, and Claude or Codex waiting", () => {
+  let tabs = { section: "", at: null, list: [], last: {} } as any;
+  ["#/calendar", "#/claude", "#/threads", "#/files", "#/claude"].forEach((hash, i) => (tabs = board.openTab(tabs, hash, { groups: [], threads: [], id: `n${i}` })));
+  assert.deepEqual([tabs.at, tabs.list.map((tab: any) => tab.hash)], ["n1", ["#/claude", "#/files"]]);
+});
+
 test("a thread on two computers shows once, with the busy copy first", () => {
   const thread = (state: string, at: string) => ({ id: "t", state, lastActivityAt: at, project: { key: "k", name: "app", root: "/x" }, hasFolder: true });
   const list = board.mergeThreads([
@@ -166,6 +172,30 @@ test("Home sums up the day from what is really there", () => {
 test("repeating events are expanded", () => {
   const ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:1\r\nSUMMARY:Gym\r\nDTSTART:20260101T150000Z\r\nDTEND:20260101T160000Z\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
   assert.equal(eventsBetween(ics, new Date("2026-12-25T00:00:00Z"), new Date("2026-12-27T00:00:00Z")).length, 2);
+});
+
+test("an event keeps its meeting link, guests, notes and files", () => {
+  const ics = [
+    "BEGIN:VCALENDAR", "VERSION:2.0",
+    "BEGIN:VEVENT", "UID:meet@google.com", "SUMMARY:Review", "DTSTART:20260105T150000Z", "DTEND:20260105T160000Z", "RRULE:FREQ=WEEKLY;INTERVAL=2",
+    "X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij",
+    "ORGANIZER;CN=Sara:mailto:sara@example.com", "ATTENDEE;CN=Sara;PARTSTAT=ACCEPTED:mailto:sara@example.com", "ATTENDEE;CN=Omar;PARTSTAT=NEEDS-ACTION:mailto:omar@example.com",
+    "ATTACH;FILENAME=Plan:https://drive.google.com/file/1", "ATTACH;FILENAME=Bad:javascript:alert(1)",
+    "DESCRIPTION:<b>Bring</b> the <a href=\"https://example.com/plan\">plan</a><br>Tea &amp\\; cake\\n-::~:~::~:~:~:~:~::~:~::-\\nJoin: https://meet.google.com/abc-defg-hij\\nPlease do not edit this section.\\n-::~:~::~:~:~:~:~::~:~::-", "END:VEVENT",
+    "BEGIN:VEVENT", "UID:meet@google.com", "RECURRENCE-ID:20260119T150000Z", "SUMMARY:Review", "DTSTART:20260119T170000Z", "DTEND:20260119T180000Z", "DESCRIPTION:Later this time", "END:VEVENT",
+    "BEGIN:VEVENT", "UID:zoom", "SUMMARY:Call", "DTSTART:20260106T150000Z", "DTEND:20260106T160000Z", "LOCATION:https://us02web.zoom.us/j/123?pwd=x", "END:VEVENT",
+    "BEGIN:VEVENT", "UID:none", "SUMMARY:Gym", "DTSTART:20260107T150000Z", "DTEND:20260107T160000Z", "DESCRIPTION:https://example.com", "END:VEVENT",
+    "END:VCALENDAR", "",
+  ].join("\r\n");
+  const [review, call, gym, moved] = eventsBetween(ics, new Date("2026-01-01T00:00:00Z"), new Date("2026-01-20T00:00:00Z"));
+  assert.deepEqual([review?.meeting, call?.meeting, gym?.meeting], ["https://meet.google.com/abc-defg-hij", "https://us02web.zoom.us/j/123?pwd=x", null]);
+  assert.deepEqual(eventDetails(ics, review!.id), {
+    notes: "Bring the plan (https://example.com/plan)\nTea & cake\n\nJoin: https://meet.google.com/abc-defg-hij",
+    guests: [{ name: "Sara", answer: "yes", host: true }, { name: "Omar", answer: "waiting", host: false }],
+    files: [{ name: "Plan", url: "https://drive.google.com/file/1" }], link: null, repeats: "Every 2 weeks",
+  });
+  assert.equal(eventDetails(ics, moved!.id)?.notes, "Later this time");
+  assert.equal(eventDetails(ics, "gone:2026-01-07T15:00:00.000Z"), null);
 });
 
 test("a Codex command shows without its shell wrapper", () => {

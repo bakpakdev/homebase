@@ -12,6 +12,7 @@ import { SectionList, SectionPopup, Chooser, describe, TabStrip, useTabs } from 
 import { Finder } from "/find.js";
 import { Setup, setupSteps } from "/setup.js";
 import { Customize } from "/customize.js";
+import { EventPopup } from "/event.js";
 
 const FONTS = { Geist: "Geist Variable", Figtree: "Figtree Variable", "Source Serif 4": "Source Serif 4 Variable", System: "system-ui" };
 export function wear(look) {
@@ -211,7 +212,7 @@ function Shell({ onSignOut }) {
       </nav>
       <div class="stage">
         <div class="phone-bar"><${Button} quiet icon="menu" label="Menu" onClick=${() => setMenu(true)} /><span>${settings.appName}</span></div>
-        <${TabStrip} app=${app} tabs=${tabs} />
+        ${section && html`<${TabStrip} app=${app} tabs=${tabs} />`}
         ${offline && html`<p class="banner" role="status">Homebase is not answering. Trying again</p>`}
         ${tabs.active?.panes ? html`<${Screens} key=${tabs.active.id} app=${app} view=${view} tabs=${tabs} />`
           : isWeb(place.name) ? tabs.active && html`<main class="web" key=${tabs.active.id}><${WebPane} id=${tabs.active.id} which=${place.name} url=${tabs.active.url || place.args[0]} bar /><${Shelf} app=${app} /></main>`
@@ -221,6 +222,7 @@ function Shell({ onSignOut }) {
       ${(popup === "section" || popup?.section) && html`<${SectionPopup} app=${app} id=${popup.section} onClose=${() => setPopup(null)} />`}
       ${popup === "find" && html`<${Finder} app=${app} onClose=${() => setPopup(null)} />`}
       ${(popup === "customize" || popup?.customize) && html`<${Customize} app=${app} at=${popup.customize} onClose=${() => setPopup(null)} onSignOut=${onSignOut} />`}
+      ${popup?.event && html`<${EventPopup} event=${popup.event} onClose=${() => setPopup(null)} />`}
       <${Tips} />
     </div>`;
 }

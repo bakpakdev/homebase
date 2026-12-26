@@ -4,6 +4,7 @@ import { brief } from "/board.js";
 import { FIND_KEY } from "/find.js";
 import { FileRows, takeDrop } from "/files.js";
 import { go } from "/app.js";
+import { JoinButton } from "/event.js";
 import { Ask, Composer } from "/thread.js";
 import { useCount, useEntrance, Words } from "/motion.js";
 import { Bars, dollars, shortMoney } from "/proceeds.js";
@@ -84,12 +85,12 @@ function Usage({ app }) {
 
 /** What your apps earned, or the ones that belong to this section. Press it to see each app. */
 function Money({ app }) {
-  const { periods, message, choose } = app.me.proceeds;
+  const { periods, message, choose, signIn } = app.me.proceeds;
   const total = useCount(periods?.month.total ?? 0);
   if (choose) return html`<section class="gauge money"><header><b>Proceeds</b></header><${DotNumber} value="$--" />
     <p>Pick the apps that belong to ${app.section.name}</p><${Button} onClick=${() => app.popup({ section: app.section.id })}>Pick apps<//></section>`;
   if (!periods) return html`<section class="gauge money"><header><b>Proceeds</b></header><${DotNumber} value="$--" />
-    <p>${message ?? "Shows what your apps earn, from Superwall"}</p><${Button} onClick=${() => app.popup({ setup: "superwall" })}>${message ? "Check the key" : "Connect Superwall"}<//></section>`;
+    <p>${signIn ? "Approve the sign-in in your browser" : (message ?? "Shows what your apps earn, from Superwall")}</p><${Button} onClick=${() => app.popup({ setup: "superwall" })}>${message ? "Try again" : "Connect Superwall"}<//></section>`;
   const { month, day } = periods;
   return html`<button class="gauge money" onClick=${() => go("proceeds")}>
     <header><b>Proceeds</b><span class="go"><${Icon} name="arrow" /></span></header>
@@ -127,19 +128,19 @@ function Day({ app }) {
   const wait = next && Math.round((new Date(next.start) - now) / 60_000);
   const spell = (minutes) => (minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`);
   return html`
-    <p class="under">${timed.length ? `Today, ${count(timed.length, "event")}${done ? `, ${done} done` : ""}` : "Today"}${events.filter((event) => event.allDay).map((event) => html`<span class="all-day" key=${event.id}>${event.title}</span>`)}</p>
+    <p class="under">${timed.length ? `Today, ${count(timed.length, "event")}${done ? `, ${done} done` : ""}` : "Today"}${events.filter((event) => event.allDay).map((event) => html`<button type="button" class="all-day" key=${event.id} onClick=${() => app.popup({ event })}>${event.title}</button>`)}</p>
     <div class="line" style=${{ "--lanes": Math.max(1, lanes.length) }}>
-      ${placed.map(({ event, lane, index, left }) => html`<div class="event" key=${event.id} data-past=${new Date(event.end) < now} data-tint=${index % 3}
+      ${placed.map(({ event, lane, index, left }) => html`<button type="button" class="event" key=${event.id} onClick=${() => app.popup({ event })} data-past=${new Date(event.end) < now} data-tint=${index % 3}
         data-tip=${[event.title, `${clock(event.start)} to ${clock(event.end)}`, event.location].filter(Boolean).join("\n")}
-        style=${{ "--i": index, left: `${left}%`, width: `${at(event.end) - at(event.start)}%`, top: `${lane * 40}px` }}><span>${event.title}</span></div>`)}
+        style=${{ "--i": index, left: `${left}%`, width: `${at(event.end) - at(event.start)}%`, top: `${lane * 40}px` }}><span>${event.title}</span></button>`)}
       <div class="axis">${hours.map((h) => html`<span key=${h} data-edge=${h === first ? "start" : h === last ? "end" : null} style=${{ left: `${((h - first) / (last - first)) * 100}%` }}>${new Date(2020, 0, 1, h).toLocaleTimeString([], { hour: "numeric" })}</span>`)}</div>
       ${app.threads.filter((thread) => new Date(thread.lastActivityAt) >= midnight && hour(thread.lastActivityAt) >= first).map((thread) => html`<a class="tick" key=${thread.id} data-provider=${thread.provider} style=${{ left: `${at(thread.lastActivityAt)}%` }}
         href=${threadLink(thread)} data-tip=${`${thread.title}\n${NAMES[thread.provider]}, ${clock(thread.lastActivityAt)}`} aria-label=${thread.title}></a>`)}
       <div class="now" style=${{ left: `${at(now)}%` }}><span>Now ${clock(now).replace(/ [AP]M$/, "")}</span></div>
     </div>
     ${next
-      ? html`<a class="tile next" href="#/calendar"><b class="time">${clock(next.start).replace(/ [AP]M$/, "")}</b><span><strong>${wait > 0 ? "Next" : "Now"}: ${next.title}</strong>
-          <small>${wait > 0 ? `In ${spell(wait)}` : `Until ${clock(next.end)}`}${next.location ? `, ${next.location}` : ""}</small></span><${Icon} name="right" size=${14} /></a>`
+      ? html`<div class="tile next"><button type="button" onClick=${() => app.popup({ event: next })}><b class="time">${clock(next.start).replace(/ [AP]M$/, "")}</b><span><strong>${wait > 0 ? "Next" : "Now"}: ${next.title}</strong>
+          <small>${wait > 0 ? `In ${spell(wait)}` : `Until ${clock(next.end)}`}${next.location ? `, ${next.location}` : ""}</small></span><${Icon} name="right" size=${14} /></button>${next.meeting && html`<${JoinButton} event=${next} />`}</div>`
       : html`<div class="tile next"><span class="muted">${app.settings.calendarUrl ? "Nothing more on your calendar today" : "Your Google Calendar events show here"}</span>
           ${!app.settings.calendarUrl && html`<${Button} onClick=${() => app.popup("setup")}>Add calendar<//>`}</div>`}`;
 }
