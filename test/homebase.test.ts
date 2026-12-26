@@ -14,7 +14,7 @@ process.env.CODEX_HOME = path.join(home, "codex");
 const store = await import("../server/store.ts");
 const { chooseText, isThreadFile, mergeText } = await import("../server/sync.ts");
 const { parseClaude, parseCodex } = await import("../server/threads.ts");
-const { originOf, remoteKey } = await import("../server/projects.ts");
+const { originOf, projectOf, remoteKey } = await import("../server/projects.ts");
 const { isTailscale, peerUrl } = await import("../server/peers.ts");
 const { freePath, safeName } = await import("../server/files.ts");
 const { eventDetails, eventsBetween } = await import("../server/calendar.ts");
@@ -101,6 +101,11 @@ test("settings keep only known values", () => {
   assert.deepEqual(next.pins, []);
   assert.deepEqual(next.sections[0], { id: "usage", shown: false, width: 6 });
   assert.equal(next.sections.length, store.settings.sections.length);
+});
+
+test("a second copy of a project counts as the project", async () => {
+  const gone = await projectOf("C:\\code\\app\\.claude\\worktrees\\bold-name-1a2b3c");
+  assert.deepEqual([gone.project.name, gone.exists], ["app", false]);
 });
 
 test("a project is in one section at most, and broken sections are dropped", () => {

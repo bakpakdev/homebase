@@ -213,13 +213,21 @@ const MORE = { threads: ["threads", "See all"], day: ["calendar", "Open calendar
 const OWN_HEAD = ["brief", "usage"];
 const WIDTH_NAMES = { 4: "Small", 5: "Medium", 6: "Half", 7: "Wide", 8: "Large", 12: "Full" };
 
+/** A section starts as Home, plus its own threads and Claude projects at the top of what follows. */
+const usual = ({ settings, pins }) => {
+  const own = (card) => card.id === "threads" || (card.id === "claude" && pins.length > 0);
+  const [mine, rest] = [settings.sections.filter(own), settings.sections.filter((card) => !own(card))];
+  const at = rest.findIndex((card) => card.id === "team");
+  return rest.toSpliced(at < 0 ? rest.length : at, 0, ...mine.map((card) => ({ ...card, shown: true, width: card.id === "threads" ? (mine.length > 1 ? 8 : 12) : 4 })));
+};
+
 /** The dashboard. A section has the same one, with only its own things on it. */
 export function Home({ app }) {
   const { section } = app;
   const [arranging, setArranging] = useState(false);
   const [draft, setDraft] = useState(null);
   const [held, setHeld] = useState(null);
-  const cards = draft ?? section?.cards ?? app.settings.sections;
+  const cards = draft ?? section?.cards ?? (section ? usual(app) : app.settings.sections);
   const now = useNow();
   const entrance = useEntrance();
   const greeting = now.getHours() < 5 ? "Good night" : now.getHours() < 12 ? "Good morning" : now.getHours() < 18 ? "Good afternoon" : "Good evening";
@@ -260,7 +268,7 @@ export function Home({ app }) {
       </header>
       ${arranging && html`<div class="tray"><span class="muted">Drag cards to move them, and type in a title to rename it</span>
         ${hidden.map((card) => html`<${Button} key=${card.id} icon="plus" onClick=${() => change(card.id, { shown: true })}>${CARD_NAMES[card.id]}<//>`)}
-        ${section?.cards && html`<${Button} quiet onClick=${() => { setDraft(null); setArranging(false); keep(undefined); }}>Use the same cards as Home<//>`}</div>`}
+        ${section?.cards && html`<${Button} quiet onClick=${() => { setDraft(null); setArranging(false); keep(undefined); }}>Use the usual cards<//>`}</div>`}
       ${section && !arranging && !section.projects.length && html`<div class="tray"><span class="muted">Add projects to ${section.name} and their threads show here</span>
         <${Button} primary onClick=${() => app.popup({ section: section.id })}>Add projects<//></div>`}
       <div class="grid" data-arranging=${arranging}>

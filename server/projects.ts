@@ -27,14 +27,24 @@ export function folderName(cwd: string): string {
   return cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || cwd;
 }
 
+/** Claude and Codex often work in a second copy of a project. That is still the same project. */
+async function mainFolder(cwd: string): Promise<string> {
+  const inside = /^(.+?)[\\/]\.claude[\\/]worktrees[\\/]/.exec(cwd);
+  if (inside) return inside[1]!;
+  const link = await readFile(path.join(cwd, ".git"), "utf8").catch(() => "");
+  return /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]/m.exec(link)?.[1] ?? cwd;
+}
+
 export async function projectOf(cwd: string): Promise<{ project: Project; exists: boolean }> {
   const hit = cache.get(cwd);
   if (hit && Date.now() - hit.at < KEEP_MS) return hit;
-  const exists = (await stat(cwd).catch(() => null))?.isDirectory() ?? false;
-  let root = cwd;
+  const isFolder = async (folder: string) => (await stat(folder).catch(() => null))?.isDirectory() ?? false;
+  const exists = await isFolder(cwd);
+  const main = await mainFolder(cwd);
+  let root = main;
   let key = "";
-  if (exists) {
-    for (let dir = cwd; ; dir = path.dirname(dir)) {
+  if (await isFolder(main)) {
+    for (let dir = main; ; dir = path.dirname(dir)) {
       if (await stat(path.join(dir, ".git")).catch(() => null)) {
         root = dir;
         const origin = originOf(await readFile(path.join(dir, ".git", "config"), "utf8").catch(() => ""));

@@ -84,18 +84,18 @@ const CARDS: Card[] = (
     ["attention", 4, true],
     ["usage", 5, true],
     ["day", 7, true],
-    ["threads", 7, true],
-    ["team", 5, true],
-    ["projects", 4, true],
-    ["claude", 4, true],
+    ["team", 8, true],
     ["files", 4, true],
+    ["threads", 7, false],
+    ["projects", 4, false],
+    ["claude", 4, false],
     ["start", 8, false],
     ["calendar", 4, false],
     ["computers", 4, false],
   ] as const
 ).map(([id, width, shown]) => ({ id, shown, width }));
 /** Raise this when the cards change so much that a saved arrangement no longer fits. */
-const HOME = 2;
+const HOME = 3;
 
 const defaults: Settings = {
   updatedAt: 0,
@@ -233,7 +233,10 @@ export function isClaudeUrl(value: unknown): value is string {
 }
 
 const stored = readJson<Partial<Settings>>("settings.json") ?? {};
-if (stored.home !== HOME) delete stored.sections;
+if (stored.home === 2)
+  // Home lost its lists of threads and projects. Everything else stays where you put it.
+  stored.sections = stored.sections?.map((card) => (["threads", "projects", "claude"].includes(card.id) ? { ...card, shown: false } : card.id === "team" && card.width === 5 ? { ...card, width: 8 } : card));
+else if (stored.home !== HOME) delete stored.sections;
 export let settings: Settings = cleanSettings(stored, defaults);
 export function saveSettings(next: Settings): void {
   settings = next;
