@@ -77,6 +77,17 @@ export interface EventDetails {
   repeats: string | null;
 }
 
+/** One email worth knowing about, in one sentence. */
+export interface Mail {
+  id: string;
+  /** The section it belongs to. */
+  section: string;
+  from: string;
+  line: string;
+  at: string;
+  url: string;
+}
+
 export type Period = "day" | "week" | "month";
 
 /** Numbers for one length of time, and for the same length just before it. */

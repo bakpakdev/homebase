@@ -176,6 +176,7 @@ kbd { padding: 2px 8px; border-radius: 8px; background: var(--hover); color: var
 .brief { flex: 1; display: flex; flex-direction: column; gap: 20px; }
 .brief header { display: flex; align-items: center; gap: 12px; } .brief header small { display: block; }
 .brief > p { font-size: 2em; line-height: 1.35; letter-spacing: -0.02em; color: var(--mute); text-wrap: pretty; overflow-wrap: anywhere; } .brief > p b { font-weight: 400; color: var(--text); }
+.news { display: grid; gap: 2px; margin: 0 -12px; } .news li { display: flex; align-items: center; gap: 8px; } .news li.row { gap: 12px; } .news li > .row { flex: 1; } .news .row { min-width: 0; } .news .title { white-space: normal; } .news .button { min-height: 32px; margin-right: 12px; }
 .brief footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; } .brief footer .on { flex: 1; justify-content: flex-end; min-width: 160px; }
 
 .clear { flex: 1; display: grid; place-content: center; justify-items: center; gap: 4px; text-align: center; padding: 16px; } .clear .icon { color: var(--ink); } .clear .muted { max-width: 32ch; }

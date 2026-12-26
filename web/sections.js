@@ -208,6 +208,7 @@ export function SectionPopup({ app, id, onClose }) {
   const [color, setColor] = useState(old ? colorOf(groups, old) : COLORS[(groups.length + 1) % COLORS.length]);
   const [earners, setEarners] = useState(old ? earnersOf(old, app.me.proceeds.periods?.month.apps ?? []) : null);
   const [words, setWords] = useState(old?.words ?? "");
+  const [mail, setMail] = useState(old?.mail);
   const earning = app.me.proceeds.periods?.month.apps ?? [];
   // A new section starts with the app that has its name, until you choose.
   const picked = earners ?? earnersOf({ name }, earning);
@@ -215,7 +216,7 @@ export function SectionPopup({ app, id, onClose }) {
   const others = groups.filter((group) => group.id !== id);
   const save = async (event) => {
     event.preventDefault();
-    const next = { ...old, id: old?.id ?? newId(), name: name.trim(), projects, pins: links, color, words, ...(earning.length && { apps: picked }) };
+    const next = { ...old, id: old?.id ?? newId(), name: name.trim(), projects, pins: links, color, words, mail, ...(earning.length && { apps: picked }) };
     if (!next.name) return;
     // Picking something here takes it out of the section it was in.
     const rest = groups.map((group) => group.id === id ? next : {
@@ -251,6 +252,10 @@ export function SectionPopup({ app, id, onClose }) {
           <${Icon} name="phone" /><span class="title">${item.name}</span></label>`)}</div></fieldset>`}
       <label>Calendar words<input maxlength="200" placeholder="All events" value=${words} onInput=${(event) => setWords(event.target.value)} />
         <small>Show only events with one of these words in their name, with commas between</small></label>
+      <label class="toggle"><span>Show important emails<small>Claude looks through the Gmail you connected to your Claude account every half hour, and only reads. This uses a little of your plan</small></span>
+        <input type="checkbox" role="switch" checked=${mail !== undefined} onChange=${(event) => setMail(event.target.checked ? "" : undefined)} /></label>
+      ${mail !== undefined && html`<label>What to look for<input maxlength="300" placeholder=${`Emails about ${name || "this section"}`} value=${mail} onInput=${(event) => setMail(event.target.value)} />
+        <small>Names, companies or subjects that matter here</small></label>`}
       <div class="actions">${old && html`<${Button} quiet onClick=${() => attempt(remove)}>Delete section<//><span class="space"></span>`}
         <button class="button primary"><span>${old ? "Save" : "Make section"}</span></button></div>
     </form>

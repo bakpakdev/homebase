@@ -1,6 +1,6 @@
 // The frame around every screen: sign-in, the sidebar, and which screen is open.
 import { api, attempt, Button, count, desktop, html, Icon, render, Toasts, useEffect, useRef, useState } from "/ui.js";
-import { colorOf, groupProjects, mergeEvents, mergeThreads, narrow, readHash } from "/board.js";
+import { colorOf, groupProjects, mergeEvents, mergeMail, mergeThreads, narrow, readHash } from "/board.js";
 import { Home } from "/home.js";
 import { Opening, Tips } from "/motion.js";
 import { ProceedsView } from "/proceeds.js";
@@ -172,6 +172,7 @@ function Shell({ onSignOut }) {
     section,
     pins: settings.pins,
     events: mergeEvents(hosts),
+    mail: mergeMail(hosts),
     popup: setPopup,
     save: async (change) => {
       setState((old) => ({ ...old, settings: { ...old.settings, ...change } }));

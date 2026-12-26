@@ -10,7 +10,7 @@ A personal dashboard for Claude and Codex. The owner changes it by asking you, s
   - Every page starts with `PageHead` and is made of `.card`s, so the whole app looks the same.
   - `custom.css` is the owner's own styling and loads last.
 - `server/` runs on the computer: TypeScript that Node runs directly, so only syntax that can be stripped (no enums, no parameter properties).
-  - `claude.ts` and `codex.ts` run turns, `sync.ts` copies threads and memory between computers, `store.ts` holds settings and the account, `superwall.ts` reads what the apps earned, `superwall-account.ts` signs in through Superwall's own tool. That sign-in can change things in Superwall, so never write with it, and never send it or the key to the page.
+  - `claude.ts` and `codex.ts` run turns, `sync.ts` copies threads and memory between computers, `store.ts` holds settings and the account, `mail.ts` asks Claude for the important emails of a section (only the Gmail read tools are allowed, keep it that way), `superwall.ts` reads what the apps earned, `superwall-account.ts` signs in through Superwall's own tool. That sign-in can change things in Superwall, so never write with it, and never send it or the key to the page.
   - A new card needs its name in `store.ts` (`CARDS`) and its code in `web/home.js` (`CARDS`, `CARD_NAMES`). Raise `HOME` in `store.ts` only when saved arrangements must start over.
 - `desktop/` is the window, which draws the real claude.ai and Codex pages. After changing `server/` or `desktop/`, the owner presses Restart in Customize.
 

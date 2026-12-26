@@ -52,6 +52,13 @@ export function mergeEvents(hosts) {
   return [...events.values()];
 }
 
+/** Important emails, newest first. With two computers linked, only one of them looks. */
+export function mergeMail(hosts) {
+  const items = new Map();
+  for (const host of hosts) for (const item of host.mail?.items ?? []) items.set(`${item.section} ${item.id}`, item);
+  return [...items.values()].sort((a, b) => b.at.localeCompare(a.at));
+}
+
 // ---- Sections and tabs
 // tabs = { section, at, list: [{ id, hash, section, title, url }], last: { [section]: tab id } }
 // A section of "" is Home. It shows no tabs: one page at a time, and Claude or Codex pages wait out of sight.
@@ -175,6 +182,7 @@ export function narrow(app, group) {
     threads: app.threads.filter((thread) => group.projects.includes(thread.project.key)),
     projects: app.projects.filter((project) => group.projects.includes(project.key)),
     pins: app.pins.filter((pin) => group.pins.includes(pin.url)),
+    mail: app.mail.filter((item) => item.section === group.id),
     events: words.length ? app.events.filter((event) => words.some((word) => event.title.toLowerCase().includes(word))) : app.events,
     me: { ...app.me, proceeds: narrowProceeds(app.me.proceeds, group) },
   };
@@ -235,21 +243,34 @@ const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eig
 const word = (n) => WORDS[n] ?? String(n);
 const big = (text) => text[0].toUpperCase() + text.slice(1);
 
-/** The day in up to three short sentences, only from what is known. The first is what matters most. */
-export function brief(threads, events, now, clock) {
+const midnight = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
+export const daysAhead = (event, now) => Math.round((midnight(new Date(event.start)) - midnight(now)) / 86_400_000);
+/** The next meetings, up to a week ahead. */
+export const comingUp = (events, now) =>
+  events.filter((event) => !event.allDay && new Date(event.end) > now && daysAhead(event, now) < 7).sort((a, b) => a.start.localeCompare(b.start));
+
+/** The day in a few short sentences, only from what is known. The first is what matters most. */
+export function brief(threads, events, now, clock, mail = []) {
   const waits = threads.filter((thread) => thread.state === "needs" || thread.state === "failed");
   const busy = threads.filter((thread) => thread.state === "working");
   const next = events.find((event) => !event.allDay && new Date(event.end) > now);
+  const letters = mail.length > 1 ? `${big(word(mail.length))} important emails, the newest from ${mail[0].from}` : `${mail[0]?.from} sent you an important email`;
   const lines = [
     waits.length > 1 ? `${big(word(waits.length))} threads need you.`
     : waits.length ? `${waits[0].title} ${waits[0].state === "needs" ? "is waiting for your answer" : "stopped before it finished"}.`
+    : mail.length ? `${letters}.`
     : "Nothing is waiting for you.",
   ];
+  if (waits.length && mail.length) lines.push(`${letters}.`);
   if (busy.length) {
     const who = [...new Set(busy.map((thread) => thread.provider))].sort().map(big);
     lines.push(`${who.join(" and ")} ${who.length > 1 ? "are" : "is"} working on ${word(busy.length)} ${busy.length > 1 ? "threads" : "thread"}.`);
   }
-  if (next) lines.push(`${next.title} ${new Date(next.start) <= now ? "is on now" : `is at ${clock(next.start)}`}.`);
-  else if (!busy.length && threads.length) lines.push(`You were last on ${threads[0].title}.`);
+  if (next) {
+    const [start, days] = [new Date(next.start), daysAhead(next, now)];
+    const day = days < 1 ? "" : days === 1 ? "tomorrow " : `on ${start.toLocaleDateString([], { weekday: "long" })} `;
+    lines.push(`${next.title} ${start <= now ? "is on now" : `is ${day}at ${clock(next.start)}`}.`);
+  }
+  else if (!busy.length && !mail.length && threads.length) lines.push(`You were last on ${threads[0].title}.`);
   return lines;
 }

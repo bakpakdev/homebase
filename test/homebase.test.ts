@@ -18,6 +18,7 @@ const { originOf, projectOf, remoteKey } = await import("../server/projects.ts")
 const { isTailscale, peerUrl } = await import("../server/peers.ts");
 const { freePath, safeName } = await import("../server/files.ts");
 const { eventDetails, eventsBetween } = await import("../server/calendar.ts");
+const { cleanMail } = await import("../server/mail.ts");
 const { fetchProceeds } = await import("../server/superwall.ts");
 const { readItem, readLines } = await import("../server/codex.ts");
 const board = await import("../web/board.js" as string);
@@ -174,6 +175,24 @@ test("Home sums up the day from what is really there", () => {
   ]);
 });
 
+test("a section says its important emails first, then the next meeting", () => {
+  const now = new Date("2026-05-04T10:00:00");
+  const [one, two] = [{ from: "Sam" }, { from: "Kim" }];
+  const event = { title: "Launch call", start: "2026-05-06T13:30:00", end: "2026-05-06T14:00:00", allDay: false };
+  assert.deepEqual(board.brief([], [event], now, () => "1:30 PM", [one, two]), ["Two important emails, the newest from Sam.", "Launch call is on Wednesday at 1:30 PM."]);
+  assert.deepEqual(board.brief([{ state: "failed", title: "Fix login" }], [], now, String, [one]), ["Fix login stopped before it finished.", "Sam sent you an important email."]);
+  assert.deepEqual(board.comingUp([{ ...event, start: "2026-05-14T09:00:00", end: "2026-05-14T10:00:00" }, event], now), [event]);
+});
+
+test("only well-formed emails for a known section are kept", () => {
+  const good = { section: "a", thread: "19abc123def", from: "Sam", line: "Sam  approved\nthe plan", at: "2026-05-04T10:00:00Z", to: "me@example.com" };
+  const list = cleanMail({ emails: [good, { ...good, section: "b" }, { ...good, thread: "x/../y?z" }, { ...good, at: "soon" }, { ...good, to: "a@b.c&evil=1" }, good, good] }, ["a"]);
+  assert.equal(list.length, 3);
+  assert.deepEqual(list[0], { id: "19abc123def", section: "a", from: "Sam", line: "Sam approved the plan", at: "2026-05-04T10:00:00.000Z", url: "https://mail.google.com/mail/?authuser=me%40example.com#all/19abc123def" });
+  assert.equal(list[1]!.url, "https://mail.google.com/mail/#all/19abc123def");
+  assert.deepEqual(cleanMail(null, ["a"]), []);
+});
+
 test("repeating events are expanded", () => {
   const ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:1\r\nSUMMARY:Gym\r\nDTSTART:20260101T150000Z\r\nDTEND:20260101T160000Z\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
   assert.equal(eventsBetween(ics, new Date("2026-12-25T00:00:00Z"), new Date("2026-12-27T00:00:00Z")).length, 2);
@@ -269,12 +288,12 @@ test("a section sees only its own threads, events and earnings", () => {
   const numbers = (total: number) => ({ total, before: 1, users: 2, usersBefore: 1, sales: 1, salesBefore: 1, days: [total, 0] });
   const period = { ...numbers(30), days: [30, 0], apps: [{ id: "1", name: "Pop Up", ...numbers(10) }, { id: "2", name: "Other", ...numbers(20) }] };
   const app = {
-    threads: [{ project: { key: "p" } }, { project: { key: "q" } }], projects: [{ key: "p" }, { key: "q" }], pins: [{ url: "u" }],
+    threads: [{ project: { key: "p" } }, { project: { key: "q" } }], projects: [{ key: "p" }, { key: "q" }], pins: [{ url: "u" }], mail: [{ section: "a" }, { section: "b" }],
     events: [{ title: "Popup launch" }, { title: "Gym" }], me: { proceeds: { periods: { month: period }, activity: [{ app: "1" }, { app: "2" }] } },
   };
   const group = { id: "a", name: "popup", projects: ["p"], pins: [], words: "launch, demo" };
   const view = board.narrow(app, group);
-  assert.deepEqual([view.threads.length, view.projects.length, view.pins.length, view.events.length], [1, 1, 0, 1]);
+  assert.deepEqual([view.threads.length, view.projects.length, view.pins.length, view.events.length, view.mail.length], [1, 1, 0, 1, 1]);
   assert.deepEqual([view.me.proceeds.periods.month.total, view.me.proceeds.periods.month.days, view.me.proceeds.activity.length], [10, [10, 0], 1], "an app with the section's name is found by itself");
   assert.equal(board.narrow(app, { ...group, apps: [] }).me.proceeds.choose, true);
   assert.equal(board.narrow(app, null), app);

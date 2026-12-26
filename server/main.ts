@@ -10,6 +10,7 @@ import { claudeHistory, claudeMeters, sendClaude } from "./claude.ts";
 import { codexHistory, codexModels, codexUsage, sendCodex, stopCodex, type Meter } from "./codex.ts";
 import { FILES, listFiles, openFile, removeFile, saveFile, shelfPath } from "./files.ts";
 import { emit, endedAt, listen, runs } from "./live.ts";
+import { MailError, readMail } from "./mail.ts";
 import { readMemory } from "./memory.ts";
 import { addPeer, callPeer, isTailscale, joinAccount, peerState, removePeer, startPeers, syncAll, tailscaleAddress } from "./peers.ts";
 import { projectOf } from "./projects.ts";
@@ -22,7 +23,7 @@ import { accessToken, finishSignIn, signedIn, signOut, startSignIn } from "./sup
 import { accounts, places, readIndex, serveChunk, serveHash, status as syncStatus } from "./sync.ts";
 import { findThread, readThreads } from "./threads.ts";
 import { findTool } from "./tools.ts";
-import { UserError, type Answer, type CalendarEvent, type Mode, type Period, type Proceeds, type Provider, type Sale, type Thread } from "./types.ts";
+import { UserError, type Answer, type CalendarEvent, type Mail, type Mode, type Period, type Proceeds, type Provider, type Sale, type Thread } from "./types.ts";
 
 const PORT = Number(process.env.HOMEBASE_PORT) || 4777;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -106,6 +107,33 @@ async function waitForSignIn(mine: NonNullable<typeof approval>): Promise<void> 
   emit({ type: "settings" });
 }
 
+let mail: { status: "off" | "ok" | "error"; message: string | null; at: number; items: Mail[] } = { status: "off", message: null, at: 0, items: [] };
+let mailFor = "";
+let mailTried = 0;
+const HALF_HOUR = 30 * 60_000;
+
+/** Each look uses a little of the Claude plan, so it is every half hour, and by one computer for all of them. */
+async function readMailNow(): Promise<void> {
+  const sections = settings.groups.flatMap((group) => (group.mail === undefined ? [] : [{ id: group.id, name: group.name, about: group.mail }]));
+  const key = JSON.stringify(sections);
+  if (key === mailFor && Date.now() - mailTried < (mail.status === "error" ? HALF_HOUR / 3 : HALF_HOUR)) return;
+  mailTried = Date.now();
+  mailFor = key;
+  if (!sections.length) return void (mail = { status: "off", message: null, at: 0, items: [] });
+  const elsewhere = config.peers.some((peer) => {
+    const other = peerState(peer.id) as { mail?: typeof mail; mailFor?: string } | null;
+    return other?.mailFor === key && other.mail?.status === "ok" && Date.now() - other.mail.at < HALF_HOUR;
+  });
+  if (elsewhere) return void (mail = { status: "off", message: null, at: 0, items: [] });
+  try {
+    const items = await readMail(sections);
+    if (key === mailFor) mail = { status: "ok", message: null, at: Date.now(), items };
+  } catch (error) {
+    if (key === mailFor) mail = { ...mail, status: "error", message: error instanceof MailError ? error.message : "Could not read your email" };
+  }
+  emit({ type: "board" });
+}
+
 let codexMeters: Meter[] = [];
 let models: Record<Provider, { id: string; name: string }[]> = {
   claude: [{ id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }],
@@ -168,6 +196,8 @@ async function here() {
     threads: await threadsNow(),
     calendar,
     proceeds: { ...proceeds, signIn: approval && { url: approval.url, code: approval.code } },
+    mail,
+    mailFor,
     tools,
     models,
     usage: [...claudeMeters, ...codexMeters],
@@ -592,6 +622,8 @@ every(60_000, async () => {
   listenWide(); // Tailscale may have connected since.
   emit({ type: "board" });
 });
+// On its own, because Claude can take a minute.
+every(5000, readMailNow);
 watch(WEB, { recursive: true }, () => emit({ type: "reload" }));
 watch(FILES, () => emit({ type: "files" }));
 

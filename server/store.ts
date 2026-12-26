@@ -67,6 +67,8 @@ interface Group {
   apps?: string[];
   /** Its calendar events have one of these in their name, with commas between. */
   words?: string;
+  /** Set when it shows important emails: who or what to look for. Empty goes by the section's name. */
+  mail?: string;
   /** Its own cards. Without them it has the same ones as Home. */
   cards?: Card[];
 }
@@ -196,7 +198,7 @@ export function cleanSettings(input: Partial<Settings>, base: Settings): Setting
       const words = text(item.words, 200, "").trim();
       return {
         id: item.id, name: text(item.name, 60, "").trim() || "Section", projects: once(item.projects), pins: once(item.pins),
-        ...(isColor(item.color) && { color: item.color }), ...(Array.isArray(item.apps) && { apps }), ...(words && { words }),
+        ...(isColor(item.color) && { color: item.color }), ...(Array.isArray(item.apps) && { apps }), ...(words && { words }), ...(typeof item.mail === "string" && { mail: item.mail.slice(0, 300).trim() }),
         ...(Array.isArray(item.cards) && { cards: cleanCards(item.cards) }),
       };
     });

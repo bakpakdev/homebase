@@ -1,6 +1,6 @@
 // Home: cards you can move, resize and hide. To add a card, write it here and list it in server/store.ts.
 import { ago, api, attempt, Button, clock, count, Disc, eventsOn, html, Icon, State, useNow, useState } from "/ui.js";
-import { brief, moodOf } from "/board.js";
+import { brief, comingUp, daysAhead, moodOf } from "/board.js";
 import { FIND_KEY } from "/find.js";
 import { FileRows, takeDrop } from "/files.js";
 import { go } from "/app.js";
@@ -21,15 +21,38 @@ const threadLink = (thread) => `#/thread/${thread.host}/${thread.id}/${thread.pr
 /** What matters right now, in words. */
 function Brief({ app }) {
   const now = useNow();
-  const [first, ...rest] = brief(app.threads, eventsOn(app.events, now), now, clock);
+  const { section } = app;
+  // A section looks a week ahead, and Home at today.
+  const meetings = section ? comingUp(app.events, now) : eventsOn(app.events, now);
+  const mail = section ? app.mail : [];
+  const [first, ...rest] = brief(app.threads, meetings, now, clock, mail);
   const last = app.threads.find((thread) => thread.state === "idle");
   return html`<div class="brief">
     <header><span class="disc" data-provider="home"><${Icon} name=${app.section ? "layers" : now.getHours() >= 18 || now.getHours() < 6 ? "moon" : "home"} /></span>
       <span><strong>${app.section?.name ?? app.settings.appName}</strong><small>${app.section ? "This section" : "Your day"} in short, ${clock(now)}</small></span></header>
     <p><b><${Words} text=${first} from=${6} /></b> <${Words} text=${rest.join(" ")} from=${6 + first.split(" ").length} /></p>
+    ${section && html`<${News} app=${app} mail=${mail} meetings=${meetings} now=${now} />`}
     <footer><${Button} icon="plus" onClick=${() => go("new")}>New thread<//><${Button} icon="chat" onClick=${() => go("claude")}>Claude<//><${Button} icon="terminal" onClick=${() => go("codex")}>Codex<//>
       ${last && html`<a class="on" href=${threadLink(last)}><span>Carry on with ${last.title}</span><${Icon} name="right" size=${14} /></a>`}</footer>
   </div>`;
+}
+
+/** A section's important emails and next meetings, under its sentence. */
+function News({ app, mail, meetings, now }) {
+  const { section, hosts, me } = app;
+  const wants = section.mail !== undefined;
+  const looking = hosts.map((host) => host.mail).filter((item) => item && item.status !== "off");
+  const problem = !looking.some((item) => item.status === "ok") && looking.find((item) => item.status === "error")?.message;
+  const turnOn = () => app.save({ groups: app.settings.groups.map((group) => (group.id === section.id ? { ...group, mail: "" } : group)) });
+  const day = (event) => { const days = daysAhead(event, now); return days < 1 ? "Today" : days === 1 ? "Tomorrow" : new Date(event.start).toLocaleDateString([], { weekday: "short" }); };
+  return html`<ul class="news">
+    ${mail.map((item) => html`<li key=${item.id}><a class="row" href=${item.url} target="_blank" rel="noopener"><${Icon} name="mail" /><span class="title">${item.line}</span><small>${ago(item.at)}</small></a></li>`)}
+    ${meetings.slice(0, 2).map((event) => html`<li key=${event.id}><button class="row" onClick=${() => app.popup({ event })}><${Icon} name=${event.meeting ? "video" : "calendar"} /><span class="title">${event.title}</span><small>${day(event)}, ${clock(event.start)}</small></button>
+      ${event.meeting && html`<${JoinButton} event=${event} />`}</li>`)}
+    ${!wants && html`<li><button class="row" onClick=${turnOn}><${Icon} name="mail" /><span class="title muted">Show important emails here</span></button></li>`}
+    ${wants && !mail.length && html`<li class="row"><${Icon} name="mail" /><span class="title muted">${problem || (looking.length ? "No important emails" : "Looking through your email")}</span></li>`}
+    ${me.calendar.status === "off" && html`<li><button class="row" onClick=${() => app.popup({ setup: "calendar" })}><${Icon} name="calendar" /><span class="title muted">Add your calendar to see meetings here</span></button></li>`}
+  </ul>`;
 }
 
 /** The first thing that waits, ready to answer here. */
