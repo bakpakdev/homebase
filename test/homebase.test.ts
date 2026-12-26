@@ -260,6 +260,11 @@ test("a card keeps the name you gave it", () => {
   assert.deepEqual(next.sections.slice(0, 2), [{ id: "threads", shown: true, width: 7, name: "Mine" }, { id: "claude", shown: true, width: 4 }]);
 });
 
+test("earnings are growing, steady or dropping by whole weeks", () => {
+  const days = (before: number, now: number) => [...Array(16).fill(5), ...Array(7).fill(before), ...Array(7).fill(now), 0];
+  assert.deepEqual([[10, 20], [10, 10.5], [20, 10], [0, 0], [0, 4]].map(([a, b]) => board.moodOf(days(a!, b!))), ["up", "steady", "down", "quiet", "up"]);
+});
+
 test("a section sees only its own threads, events and earnings", () => {
   const numbers = (total: number) => ({ total, before: 1, users: 2, usersBefore: 1, sales: 1, salesBefore: 1, days: [total, 0] });
   const period = { ...numbers(30), days: [30, 0], apps: [{ id: "1", name: "Pop Up", ...numbers(10) }, { id: "2", name: "Other", ...numbers(20) }] };

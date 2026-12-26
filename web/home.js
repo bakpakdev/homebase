@@ -1,13 +1,13 @@
 // Home: cards you can move, resize and hide. To add a card, write it here and list it in server/store.ts.
 import { ago, api, attempt, Button, clock, count, Disc, eventsOn, html, Icon, State, useNow, useState } from "/ui.js";
-import { brief } from "/board.js";
+import { brief, moodOf } from "/board.js";
 import { FIND_KEY } from "/find.js";
 import { FileRows, takeDrop } from "/files.js";
 import { go } from "/app.js";
 import { JoinButton } from "/event.js";
 import { Ask, Composer } from "/thread.js";
 import { useCount, useEntrance, Words } from "/motion.js";
-import { Bars, dollars, shortMoney } from "/proceeds.js";
+import { Trend } from "/proceeds.js";
 import { Month } from "/calendar.js";
 
 export const CARD_NAMES = {
@@ -83,21 +83,21 @@ function Usage({ app }) {
   })}</section>`;
 }
 
-/** What your apps earned, or the ones that belong to this section. Press it to see each app. */
+const MOODS = { up: "Growing", steady: "Steady", down: "Dropping", quiet: "No sales yet" };
+/** How your apps are doing, or the ones that belong to this section. The amounts are on the page behind it. */
 function Money({ app }) {
   const { periods, message, choose, signIn } = app.me.proceeds;
-  const total = useCount(periods?.month.total ?? 0);
-  if (choose) return html`<section class="gauge money"><header><b>Proceeds</b></header><${DotNumber} value="$--" />
-    <p>Pick the apps that belong to ${app.section.name}</p><${Button} onClick=${() => app.popup({ section: app.section.id })}>Pick apps<//></section>`;
-  if (!periods) return html`<section class="gauge money"><header><b>Proceeds</b></header><${DotNumber} value="$--" />
-    <p>${signIn ? "Approve the sign-in in your browser" : (message ?? "Shows what your apps earn, from Superwall")}</p><${Button} onClick=${() => app.popup({ setup: "superwall" })}>${message ? "Try again" : "Connect Superwall"}<//></section>`;
-  const { month, day } = periods;
-  return html`<button class="gauge money" onClick=${() => go("proceeds")}>
+  const empty = (text, label, open) => html`<section class="gauge money" data-mood="quiet"><header><b>Proceeds</b></header><p>${text}</p><${Button} onClick=${open}>${label}<//><${Trend} /></section>`;
+  if (choose) return empty(`Pick the apps that belong to ${app.section.name}`, "Pick apps", () => app.popup({ section: app.section.id }));
+  if (!periods) return empty(signIn ? "Approve the sign-in in your browser" : (message ?? "Shows how your apps are doing, from Superwall"), message ? "Try again" : "Connect Superwall", () => app.popup({ setup: "superwall" }));
+  const { days, apps } = periods.month;
+  const mood = moodOf(days);
+  return html`<button class="gauge money" data-mood=${mood} onClick=${() => go("proceeds")}>
     <header><b>Proceeds</b><span class="go"><${Icon} name="arrow" /></span></header>
-    <${DotNumber} value=${shortMoney(total).padStart(shortMoney(month.total).length)} label=${dollars(month.total)} />
-    <p>Last 30 days, ${count(month.apps.length, "app")}</p>
-    <${Bars} days=${month.days} from=${month.from} />
-    <small><span>${dollars(day.total)} in the last 24 hours</span><span>${message ?? `Updated ${clock(month.at)}`}</span></small></button>`;
+    <span class="mood"><strong>${MOODS[mood]}</strong><small>${message ?? (mood === "quiet" ? "In the last two weeks" : "Compared with last week")}</small></span>
+    <${Trend} days=${days} />
+    ${apps.length > 1 && html`<span class="moods">${apps.slice(0, 3).map((one) => { const own = moodOf(one.days); return html`<span key=${one.id} data-mood=${own}><${Icon} name="toward" size=${14} /><span>${one.name}</span><small>${MOODS[own]}</small></span>`; })}
+      ${apps.length > 3 && html`<small>${apps.length - 3} more</small>`}</span>`}</button>`;
 }
 const Squares = ({ app }) => html`<div class="gauges"><${Usage} app=${app} /><${Money} app=${app} /></div>`;
 

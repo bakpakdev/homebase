@@ -13,7 +13,7 @@ One place for Claude and Codex on all your computers. Your threads, projects, fi
 - **Calendar**: your Google Calendar by week or month, read only. Press an event for its meeting link, guests, place, files and notes.
 - **Files**: anything you download from either page lands on a shelf. Drag it into the other one, or into a thread.
 - **Two computers**: threads and memory copy across by themselves when both computers use the same Claude or Codex account. A thread is only ever added or extended. Nothing is deleted.
-- **Proceeds**: what your apps earned, from [Superwall](https://superwall.com), on a page with a chart, each app and the latest sales. Sign in with Superwall in your browser, or use a key. Homebase only reads.
+- **Proceeds**: how your apps are doing at a glance, and what they earned, from [Superwall](https://superwall.com), on a page with a chart, each app and the latest sales. Sign in with Superwall in your browser, or use a key. Homebase only reads.
 - **Home**: cards you can drag, resize, rename and hide. Change the name, colors, font and text size.
 - **Change this app**: tell Claude what you want different, and it edits the app's own code.
 

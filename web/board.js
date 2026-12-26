@@ -158,6 +158,14 @@ export const COLORS = ["#3f7d5a", "#2f6f8f", "#4f63b8", "#a2563f", "#a07a1f", "#
 /** A section's color. Until you pick one it goes by its place in the list, starting after Home's green. */
 export const colorOf = (groups, group) => group.color ?? COLORS[(groups.indexOf(group) + 1) % COLORS.length];
 
+/** How earnings are going: the last seven whole days next to the seven before. Today is left out, because it is not over. */
+export function moodOf(days) {
+  const week = (back) => days.slice(-8 - back, -1 - back).reduce((sum, value) => sum + Math.max(0, value), 0);
+  const [now, before] = [week(0), week(7)];
+  if (!now && !before) return "quiet";
+  return now > before * 1.1 ? "up" : now < before * 0.9 ? "down" : "steady";
+}
+
 /** The app as one section sees it: its own threads, projects, events and earnings. Without a section, everything. */
 export function narrow(app, group) {
   if (!group) return app;

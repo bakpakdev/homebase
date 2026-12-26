@@ -6,22 +6,8 @@ import { ago, Button, clock, count, html, Icon, useState } from "/ui.js";
 const PERIODS = { day: ["24 hours", "Last 24 hours"], week: ["7 days", "Last 7 days"], month: ["30 days", "Last 30 days"] };
 export const dollars = (value, digits = 2) => value.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: digits, maximumFractionDigits: digits });
 
-/** Short enough to draw in dots: $6,527 is $6527, and $1,234,567 is $1.2M. */
-export function shortMoney(value) {
-  const size = Math.abs(Math.round(value));
-  const text = size < 100_000 ? String(size) : size < 999_500 ? `${Math.round(size / 1000)}K` : `${(size / 1_000_000).toFixed(1)}M`;
-  return `${value < 0 && size ? "-" : ""}$${text}`;
-}
-
 const dayAt = (from, at) => { const date = new Date(`${from}T12:00:00`); date.setDate(date.getDate() + at); return date; };
 const short = (date) => date.toLocaleDateString([], { month: "short", day: "numeric" });
-
-/** One bar for each day. The last one is lighter, because that day is not over. */
-export function Bars({ days, from }) {
-  const top = Math.max(1, ...days);
-  return html`<div class="bars" role="img" aria-label="Proceeds for each day">${days.map((value, at) => html`
-    <i key=${at} data-open=${at === days.length - 1} data-tip=${`${dollars(value)}\n${short(dayAt(from, at))}${at === days.length - 1 ? ", so far" : ""}`} style=${{ "--i": at }}><b style=${{ height: `${Math.max(3, (Math.max(0, value) / top) * 100)}%` }}></b></i>`)}</div>`;
-}
 
 /** A smooth line through the points that never goes past them. */
 const curve = (points) => points.map(([x, y], at) => {
@@ -30,6 +16,22 @@ const curve = (points) => points.map(([x, y], at) => {
   const middle = (px + x) / 2;
   return `C${middle},${py} ${middle},${y} ${x},${y}`;
 }).join("");
+
+/** How each week up to a day did, without today because that is not over. A single good day would hide the direction. */
+const weekly = (days) => days.slice(6, -1).map((_, at) => days.slice(at, at + 7).reduce((sum, value) => sum + Math.max(0, value), 0));
+
+/** Home's square: the shape and color of how your apps are doing, with no amounts. Flat and faint without `days`. */
+export function Trend({ days }) {
+  const line = days ? weekly(days) : [];
+  const top = Math.max(...line, 0);
+  const spots = top ? line.map((value, at) => [(at / (line.length - 1)) * 100, 56 - (value / top) * 52]) : [[0, 50], [100, 50]];
+  const [, end] = spots.at(-1);
+  return html`<div class="trend" data-flat=${!top} aria-hidden="true"><svg viewBox="0 0 100 60" preserveAspectRatio="none">
+      <defs><linearGradient id="trend" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.42" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></linearGradient></defs>
+      ${top > 0 && html`<path class="area" d=${`${curve(spots)}L100,60L0,60Z`} fill="url(#trend)" />`}
+      <path class="stroke" d=${curve(spots)} pathLength="1" /></svg>
+    ${top > 0 && html`<i style=${{ top: `${(end / 60) * 100}%` }}></i>`}</div>`;
+}
 
 /** A round number at or above the highest day, so the lines sit on whole amounts. */
 function ceiling(value) {
