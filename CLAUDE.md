@@ -1,0 +1,20 @@
+# Homebase
+
+A personal dashboard for Claude and Codex. The owner changes it by asking you, so keep it small and easy to change.
+
+- `web/` is the page: plain JavaScript with Preact and `htm`, no build step. Saving a file here reloads the window.
+  - `home.js` holds the cards on Home, `thread.js` the conversations, `style.css` the look. Colors and sizes are variables at the top of `style.css`.
+  - `custom.css` is the owner's own styling and loads last.
+- `server/` runs on the computer: TypeScript that Node runs directly, so only syntax that can be stripped (no enums, no parameter properties).
+  - `claude.ts` and `codex.ts` run turns, `sync.ts` copies threads and memory between computers, `store.ts` holds settings and the account.
+  - A new card needs its name in `store.ts` (`CARDS`) and its code in `web/home.js` (`CARDS`, `CARD_NAMES`).
+- `desktop/` is the window, which draws the real claude.ai and Codex pages. After changing `server/` or `desktop/`, the owner presses Restart in Customize.
+
+Check your work with `npm run typecheck` and `npm test`.
+
+Rules that must hold:
+
+- Never write to Claude's or Codex's own files outside `sync.ts`, and never delete a thread.
+- Private things live in `~/.homebase`, never in this folder: the repository is public.
+- The server listens on this computer and on Tailscale only, and every request needs a sign-in.
+- Words on screen are plain and short, in sentence case, with no emoji.

@@ -1,0 +1,161 @@
+// Small shared pieces: icons, buttons, popups, messages, and how to talk to the server.
+import { h, render } from "/lib/preact";
+import { useEffect, useRef, useState } from "/lib/hooks";
+import htm from "/lib/htm";
+
+export const html = htm.bind(h);
+export { render, useEffect, useRef, useState };
+/** Set only inside the desktop window. A phone or a browser does not have it. */
+export const desktop = window.homebase ?? null;
+
+export async function api(path, body, host) {
+  const url = host ? `${path}${path.includes("?") ? "&" : "?"}host=${host}` : path;
+  const response = await fetch(url, body === undefined
+    ? {}
+    : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error ?? "Homebase did not answer");
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+export async function upload(file, host) {
+  const response = await fetch(`/api/file?name=${encodeURIComponent(file.name)}${host ? `&host=${host}` : ""}`, {
+    method: "POST",
+    headers: { "content-type": "application/octet-stream" },
+    body: file,
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data.name;
+}
+
+const PATHS = {
+  home: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+  chat: "M21 12a8 8 0 0 1-8 8H4l2-3.2A8 8 0 1 1 21 12z",
+  columns: "M4 4h16v16H4zM12 4v16",
+  calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+  folder: "M3 6h6l2 2h10v11H3z",
+  file: "M6 3h8l4 4v14H6zM14 3v4h4",
+  sliders: "M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M6 15v4",
+  check: "M5 12.5 10 17 19 7",
+  close: "M6 6l12 12M18 6 6 18",
+  plus: "M12 5v14M5 12h14",
+  send: "M12 19V5M6 11l6-6 6 6",
+  stop: "M7 7h10v10H7z",
+  pin: "M9 3h6l-1 7 4 4H6l4-4zM12 14v7",
+  grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
+  arrow: "M7 17 17 7M9 7h8v8",
+  back: "M15 5l-7 7 7 7",
+  right: "M9 5l7 7-7 7",
+  clip: "M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L10 17a1.7 1.7 0 0 1-2.4-2.4L15 7.2",
+  menu: "M4 7h16M4 12h16M4 17h16",
+  monitor: "M3 5h18v11H3zM8 20h8M12 16v4",
+  steps: "M4 6h2M4 12h2M4 18h2M10 6h10M10 12h10M10 18h10",
+  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l5 5",
+  trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
+};
+export const Icon = ({ name, size = 16 }) => html`
+  <svg class="icon" width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${PATHS[name]} /></svg>`;
+
+export const Button = ({ children, primary, quiet, icon, label, ...rest }) => html`
+  <button type="button" class=${`button ${primary ? "primary" : ""} ${quiet ? "quiet" : ""} ${children ? "" : "square"}`}
+    aria-label=${label} title=${label} ...${rest}>
+    ${icon && html`<${Icon} name=${icon} />`}${children && html`<span>${children}</span>`}
+  </button>`;
+
+export const Mark = ({ provider }) =>
+  html`<span class="mark">${provider === "claude" ? "Claude" : "Codex"}</span>`;
+
+export const STATES = { working: "Working", needs: "Needs you", failed: "Stopped", idle: "" };
+export const State = ({ state }) =>
+  state === "idle" ? null : html`<span class=${`state ${state}`}>${STATES[state]}</span>`;
+
+// ---- Short messages at the bottom of the screen
+
+let say = () => {};
+export const toast = (text) => say(text);
+export function Toasts() {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    let timer;
+    say = (next) => {
+      setText(next);
+      clearTimeout(timer);
+      timer = setTimeout(() => setText(""), 5000);
+    };
+  }, []);
+  return html`<div class="toast" role="status" data-open=${!!text}>${text}</div>`;
+}
+/** Runs a job and shows the reason when it fails. */
+export async function attempt(job) {
+  try {
+    return await job();
+  } catch (error) {
+    toast(error.message);
+    return null;
+  }
+}
+export const copy = (text) =>
+  navigator.clipboard.writeText(text).then(() => toast("Copied"), () => toast("Could not copy. Select the text instead"));
+
+// ---- Popups
+
+let openPopups = 0;
+export function Popup({ title, onClose, children, wide }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const box = ref.current;
+    box.showModal();
+    // The Claude and Codex pages are drawn over this one, so they step aside for a popup.
+    openPopups += 1;
+    desktop?.cover(true);
+    return () => {
+      openPopups -= 1;
+      if (!openPopups) desktop?.cover(false);
+      box.close();
+    };
+  }, []);
+  return html`
+    <dialog ref=${ref} class=${wide ? "wide" : ""} aria-label=${title}
+      onCancel=${(event) => { event.preventDefault(); onClose(); }}
+      onClick=${(event) => event.target === ref.current && onClose()}>
+      <div class="popup">
+        <header><h2>${title}</h2><${Button} quiet icon="close" label="Close" onClick=${onClose} /></header>
+        ${children}
+      </div>
+    </dialog>`;
+}
+
+// ---- Words
+
+export function ago(iso, now = Date.now()) {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
+  if (minutes < 43_200) return `${Math.floor(minutes / 1440)}d`;
+  return `${Math.floor(minutes / 43_200)}mo`;
+}
+export const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+export const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const sizeOf = (bytes) =>
+  bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
+
+/** Events that touch one day, whole-day ones first. */
+export function eventsOn(events, day) {
+  const from = new Date(day.getFullYear(), day.getMonth(), day.getDate());
+  const to = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+  return events
+    .filter((event) => {
+      // A whole-day event is a date, not a moment, so it is compared as local midnight.
+      const start = new Date(event.start);
+      const end = new Date(event.end);
+      return start < to && (end > from || (+start === +end && start >= from));
+    })
+    .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start.localeCompare(b.start));
+}

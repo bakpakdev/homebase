@@ -1,0 +1,242 @@
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir, hostname } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { UserError } from "./types.ts";
+
+/** Everything private lives here, outside the app's folder, so none of it can reach GitHub. */
+export const DATA = process.env.HOMEBASE_DIR || path.join(homedir(), ".homebase");
+
+/** Your Homebase account. Every linked computer holds the same copy; no company stores it. */
+interface Account {
+  username: string;
+  salt: string;
+  hash: string;
+  /** What linked computers show each other instead of the password. */
+  secret: string;
+}
+
+export interface Peer {
+  id: string;
+  name: string;
+  url: string;
+}
+
+interface Config {
+  id: string;
+  name: string;
+  /** Accept other devices over Tailscale. */
+  devices: boolean;
+  sync: boolean;
+  peers: Peer[];
+}
+
+/** Shared by every linked computer. The newest copy wins. */
+export interface Settings {
+  updatedAt: number;
+  appName: string;
+  theme: "system" | "light" | "dark";
+  accent: string;
+  font: string;
+  size: number;
+  compact: boolean;
+  /** The cards on Home, in order. Width is out of 12. */
+  sections: Card[];
+  /** What you changed about a project, by its key. */
+  projects: Record<string, { name?: string; pinned?: boolean; hidden?: boolean }>;
+  pinnedThreads: string[];
+  pins: { name: string; url: string }[];
+  calendarUrl: string;
+  setupSeen: boolean;
+}
+
+interface Card {
+  id: string;
+  shown: boolean;
+  width: number;
+}
+const CARDS: Card[] = (
+  [
+    ["day", 12],
+    ["attention", 12],
+    ["threads", 8],
+    ["calendar", 4],
+    ["start", 8],
+    ["usage", 4],
+    ["projects", 6],
+    ["claude", 6],
+    ["files", 6],
+    ["computers", 6],
+  ] as const
+).map(([id, width]) => ({ id, shown: true, width }));
+
+const defaults: Settings = {
+  updatedAt: 0,
+  appName: "Homebase",
+  theme: "system",
+  accent: "#3f7d5a",
+  font: "Geist",
+  size: 14,
+  compact: false,
+  sections: CARDS,
+  projects: {},
+  pinnedThreads: [],
+  pins: [],
+  calendarUrl: "",
+  setupSeen: false,
+};
+
+mkdirSync(DATA, { recursive: true, mode: 0o700 });
+
+export function readJson<T>(name: string): T | null {
+  const file = path.join(DATA, name);
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    renameSync(file, `${file}.broken`);
+    console.error(`${name} could not be read. It was kept as ${name}.broken`);
+    return null;
+  }
+}
+
+export function writeJson(name: string, value: unknown): void {
+  const file = path.join(DATA, name);
+  writeFileSync(`${file}.tmp`, JSON.stringify(value, null, 2), { mode: 0o600 });
+  renameSync(`${file}.tmp`, file);
+}
+
+export const config: Config = {
+  id: randomUUID(),
+  name: hostname().replace(/\.(local|lan|home)$/i, ""),
+  devices: false,
+  sync: true,
+  peers: [],
+  ...readJson<Partial<Config>>("config.json"),
+};
+export const saveConfig = () => writeJson("config.json", config);
+saveConfig();
+
+
+const text = (value: unknown, max: number, fallback: string) =>
+  typeof value === "string" && value.length <= max ? value : fallback;
+
+/** Keeps only known settings with sane values, since they arrive from the page or another computer. */
+export function cleanSettings(input: Partial<Settings>, base: Settings): Settings {
+  const cards = (Array.isArray(input.sections) ? input.sections : base.sections)
+    .filter((item, at, all) => CARDS.some((card) => card.id === item?.id) && all.findIndex((x) => x.id === item.id) === at)
+    .map((item) => ({ id: item.id, shown: item.shown !== false, width: [4, 6, 8, 12].includes(item.width) ? item.width : 6 }));
+  const projects = Object.fromEntries(
+    Object.entries(input.projects ?? base.projects)
+      .slice(0, 500)
+      .map(([key, value]) => [
+        key.slice(0, 300),
+        { name: text(value?.name, 80, ""), pinned: value?.pinned === true, hidden: value?.hidden === true },
+      ]),
+  );
+  const pins = Array.isArray(input.pins)
+    ? input.pins
+        .filter((pin) => typeof pin?.name === "string" && isClaudeUrl(pin.url))
+        .map((pin) => ({ name: pin.name.slice(0, 80), url: pin.url }))
+        .slice(0, 50)
+    : base.pins;
+  const size = Number(input.size ?? base.size);
+  return {
+    updatedAt: Number(input.updatedAt ?? base.updatedAt) || 0,
+    appName: text(input.appName, 40, base.appName).trim() || "Homebase",
+    theme: input.theme && ["system", "light", "dark"].includes(input.theme) ? input.theme : base.theme,
+    accent: /^#[0-9a-f]{6}$/i.test(input.accent ?? "") ? input.accent! : base.accent,
+    font: text(input.font, 40, base.font).replace(/[^\w -]/g, ""),
+    size: size >= 12 && size <= 20 ? size : base.size,
+    compact: typeof input.compact === "boolean" ? input.compact : base.compact,
+    sections: [...cards, ...CARDS.filter((card) => !cards.some((item) => item.id === card.id))],
+    projects,
+    pinnedThreads: (Array.isArray(input.pinnedThreads) ? input.pinnedThreads : base.pinnedThreads)
+      .filter((id) => typeof id === "string" && id.length === 36)
+      .slice(0, 200),
+    pins,
+    calendarUrl: text(input.calendarUrl, 2000, base.calendarUrl).trim(),
+    setupSeen: typeof input.setupSeen === "boolean" ? input.setupSeen : base.setupSeen,
+  };
+}
+
+export function isClaudeUrl(value: unknown): value is string {
+  try {
+    const url = new URL(String(value));
+    return url.protocol === "https:" && url.hostname === "claude.ai";
+  } catch {
+    return false;
+  }
+}
+
+export let settings: Settings = cleanSettings(readJson<Partial<Settings>>("settings.json") ?? {}, defaults);
+export function saveSettings(next: Settings): void {
+  settings = next;
+  writeJson("settings.json", settings);
+}
+
+// ---- Account and sign-in
+
+export let account = readJson<Account>("account.json");
+const SESSION_DAYS = 90;
+const sessions = new Map(Object.entries(readJson<Record<string, number>>("sessions.json") ?? {}));
+const derive = promisify(scrypt) as (password: string, salt: string, length: number) => Promise<Buffer>;
+const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+const same = (a: string, b: string) => timingSafeEqual(Buffer.from(digest(a)), Buffer.from(digest(b)));
+
+function saveSessions() {
+  for (const [key, until] of sessions) if (until < Date.now()) sessions.delete(key);
+  writeJson("sessions.json", Object.fromEntries(sessions));
+}
+
+export function adoptAccount(next: Account): void {
+  account = next;
+  writeJson("account.json", next);
+}
+
+export async function createAccount(username: string, password: string): Promise<void> {
+  if (account) throw new UserError("This computer already has an account", 409);
+  const name = username.trim();
+  if (!name || name.length > 60) throw new UserError("Choose a username");
+  if (password.length < 10) throw new UserError("Use at least 10 characters for the password");
+  const salt = randomBytes(16).toString("hex");
+  const hash = (await derive(password, salt, 32)).toString("hex");
+  if (account) throw new UserError("This computer already has an account", 409);
+  adoptAccount({ username: name, salt, hash, secret: randomBytes(32).toString("hex") });
+}
+
+/** Wrong passwords slow everyone down, so a device on the network cannot guess quickly. */
+let failures: number[] = [];
+
+export async function checkPassword(username: string, password: string): Promise<void> {
+  if (!account) throw new UserError("No account here yet", 409);
+  failures = failures.filter((at) => Date.now() - at < 5 * 60_000);
+  if (failures.length >= 10) throw new UserError("Too many tries. Wait five minutes", 429);
+  failures.push(Date.now()); // Counted before the slow check, so parallel guesses cannot slip past.
+  const hash = (await derive(password.slice(0, 1000), account.salt, 32)).toString("hex");
+  if (!same(hash, account.hash) || username.trim().toLowerCase() !== account.username.toLowerCase())
+    throw new UserError("Wrong username or password", 401);
+  failures = [];
+}
+
+export function startSession(): string {
+  const token = randomBytes(32).toString("hex");
+  sessions.set(digest(token), Date.now() + SESSION_DAYS * 86_400_000);
+  saveSessions();
+  return token;
+}
+export function hasSession(token: string | undefined): boolean {
+  return !!token && (sessions.get(digest(token)) ?? 0) > Date.now();
+}
+export function endSession(token: string | undefined): void {
+  if (token && sessions.delete(digest(token))) saveSessions();
+}
+export function isPeerSecret(value: string | undefined): boolean {
+  return !!value && !!account && same(value, account.secret);
+}

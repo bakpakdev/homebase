@@ -1,0 +1,531 @@
+import { watch } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { fileURLToPath } from "node:url";
+import { CalendarError, eventsBetween, fetchCalendar } from "./calendar.ts";
+import { claudeHistory, claudeMeters, sendClaude } from "./claude.ts";
+import { codexHistory, codexModels, codexUsage, sendCodex, stopCodex, type Meter } from "./codex.ts";
+import { FILES, listFiles, openFile, removeFile, saveFile, shelfPath } from "./files.ts";
+import { emit, endedAt, listen, runs } from "./live.ts";
+import { readMemory } from "./memory.ts";
+import { addPeer, callPeer, isTailscale, joinAccount, peerState, removePeer, startPeers, syncAll, tailscaleAddress } from "./peers.ts";
+import { projectOf } from "./projects.ts";
+import {
+  account, checkPassword, cleanSettings, config, createAccount, endSession, hasSession, isPeerSecret,
+  saveConfig, saveSettings, settings, startSession, type Peer,
+} from "./store.ts";
+import { accounts, places, readIndex, serveChunk, serveHash, status as syncStatus } from "./sync.ts";
+import { findThread, readThreads } from "./threads.ts";
+import { findTool } from "./tools.ts";
+import { UserError, type Answer, type CalendarEvent, type Mode, type Provider, type Thread } from "./types.ts";
+
+const PORT = Number(process.env.HOMEBASE_PORT) || 4777;
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const WEB = path.join(ROOT, "web");
+const COOKIE = "homebase";
+
+// ---- What this computer has to show
+
+let calendar: { status: "off" | "ok" | "error"; message: string | null; events: CalendarEvent[] } = {
+  status: "off", message: null, events: [],
+};
+let calendarAt = 0;
+let calendarFor = "";
+let calendarText = "";
+
+async function readCalendar(): Promise<void> {
+  const url = settings.calendarUrl;
+  if (!url) return void (calendar = { status: "off", message: null, events: [] });
+  if (url === calendarFor && Date.now() - calendarAt < 5 * 60_000) return;
+  calendarAt = Date.now();
+  calendarFor = url;
+  try {
+    calendarText = await fetchCalendar(url);
+    const day = 86_400_000;
+    calendar = {
+      status: "ok",
+      message: null,
+      events: eventsBetween(calendarText, new Date(Date.now() - 2 * day), new Date(Date.now() + 32 * day)),
+    };
+  } catch (error) {
+    calendar = {
+      status: "error",
+      message: error instanceof CalendarError ? error.message : "Could not read the calendar",
+      events: calendar.events,
+    };
+  }
+}
+
+let codexMeters: Meter[] = [];
+let models: Record<Provider, { id: string; name: string }[]> = {
+  claude: [{ id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }],
+  codex: [],
+};
+let tools: Record<Provider, { ready: boolean; account: string | null }> = {
+  claude: { ready: false, account: null },
+  codex: { ready: false, account: null },
+};
+async function readTools(): Promise<void> {
+  const [codex, who] = await Promise.all([findTool("codex"), accounts()]);
+  tools = {
+    // Claude's own engine ships with the app, so only being signed in matters.
+    claude: { ready: !!who.claude, account: who.claude?.email || null },
+    codex: { ready: !!codex && !!who.codex, account: who.codex?.email || null },
+  };
+  if (codex) {
+    codexMeters = await codexUsage().catch(() => codexMeters);
+    if (!models.codex.length) models = { ...models, codex: await codexModels().catch(() => []) };
+  }
+}
+
+async function threadsNow(): Promise<Thread[]> {
+  const saved = await readThreads(places);
+  const byId = new Map(saved.map((thread) => [thread.id, thread]));
+  for (const thread of saved)
+    // Claude and Codex may still tidy the file for a moment after a turn here ends.
+    if (Date.parse(thread.lastActivityAt) < (endedAt.get(thread.id) ?? 0) + 5000 && !thread.subagents.active)
+      Object.assign(thread, { state: "idle", elsewhere: false });
+  for (const run of runs.values()) {
+    const thread = byId.get(run.id);
+    const live = { state: run.state, request: run.requests[0]?.request ?? null, elsewhere: false };
+    if (thread) Object.assign(thread, live);
+    else
+      saved.unshift({
+        provider: run.provider,
+        id: run.id,
+        title: run.title || "New thread",
+        cwd: run.cwd,
+        hasFolder: true,
+        project: (await projectOf(run.cwd)).project,
+        lastActivityAt: new Date(run.startedAt).toISOString(),
+        subagents: { total: 0, active: 0 },
+        ...live,
+      });
+  }
+  return saved;
+}
+
+async function here() {
+  return {
+    id: config.id,
+    name: config.name,
+    platform: process.platform,
+    app: ROOT,
+    devices: config.devices,
+    sync: config.sync,
+    address: tailscaleAddress(),
+    port: PORT,
+    threads: await threadsNow(),
+    calendar,
+    tools,
+    models,
+    usage: [...claudeMeters, ...codexMeters],
+    copies: syncStatus,
+    settings,
+  };
+}
+
+// ---- Web server
+
+type Handler = (request: IncomingMessage, url: URL, response: ServerResponse) => Promise<unknown>;
+
+async function body<T = Record<string, unknown>>(request: IncomingMessage): Promise<T> {
+  if (!request.headers["content-type"]?.startsWith("application/json")) throw new UserError("Expected JSON", 415);
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 2 * 1024 * 1024) throw new UserError("That is too long", 413);
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as T;
+  } catch {
+    throw new UserError("Expected JSON");
+  }
+}
+const provider = (value: unknown): Provider => {
+  if (value !== "claude" && value !== "codex") throw new UserError("Unknown assistant");
+  return value;
+};
+const threadId = (value: unknown): string => {
+  if (typeof value !== "string" || !/^[0-9a-f-]{36}$/i.test(value)) throw new UserError("Unknown thread");
+  return value;
+};
+const cookieOf = (request: IncomingMessage) =>
+  /(?:^|;\s*)homebase=([0-9a-f]{64})/.exec(request.headers.cookie ?? "")?.[1];
+const bearerOf = (request: IncomingMessage) => /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
+const isLocal = (request: IncomingMessage) => /^(::ffff:)?127\.0\.0\.1$|^::1$/.test(request.socket.remoteAddress ?? "");
+const me = (): Peer => ({ id: config.id, name: config.name, url: `http://${tailscaleAddress()}:${PORT}` });
+
+function signIn(response: ServerResponse) {
+  response.setHeader(
+    "set-cookie",
+    `${COOKIE}=${startSession()}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${90 * 86_400}`,
+  );
+  return { ok: true };
+}
+
+/** These work before signing in. */
+const open: Record<string, Handler> = {
+  "GET /api/hello": async (request) => ({
+    account: !!account,
+    signedIn: hasSession(cookieOf(request)),
+    local: isLocal(request),
+    name: config.name,
+    appName: settings.appName,
+    look: { theme: settings.theme, accent: settings.accent, font: settings.font, size: settings.size },
+    address: tailscaleAddress(),
+  }),
+  "POST /api/signin": async (request, _url, response) => {
+    const { username, password } = await body(request);
+    await checkPassword(String(username ?? ""), String(password ?? ""));
+    return signIn(response);
+  },
+  "POST /api/signup": async (request, _url, response) => {
+    if (!isLocal(request)) throw new UserError("Make the account on the computer itself", 403);
+    const { username, password } = await body(request);
+    await createAccount(String(username ?? ""), String(password ?? ""));
+    return signIn(response);
+  },
+  "POST /api/join": async (request, _url, response) => {
+    if (!isLocal(request)) throw new UserError("Do this on the computer itself", 403);
+    const { url, username, password } = await body(request);
+    if (!tailscaleAddress()) throw new UserError("Tailscale is not on. Open Tailscale, connect, and try again");
+    config.devices = true;
+    saveConfig();
+    listenWide();
+    await joinAccount({ url: String(url ?? ""), username: String(username ?? ""), password: String(password ?? "") }, me(), PORT);
+    void syncAll();
+    return signIn(response);
+  },
+  /** Another of your computers joining this account. It proves itself with the password. */
+  "POST /api/link": async (request) => {
+    const { username, password, peer } = await body<{ username: string; password: string; peer: Peer }>(request);
+    await checkPassword(String(username ?? ""), String(password ?? ""));
+    const address = (request.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
+    const port = Number(new URL(peer.url).port) || PORT;
+    const known = config.peers;
+    if (/^[0-9a-f-]{36}$/i.test(peer.id))
+      // Trust where the call came from, not the address it claims.
+      addPeer({ id: peer.id, name: String(peer.name).slice(0, 60), url: `http://${address}:${port}` });
+    return { account, peers: [me(), ...known], settings };
+  },
+};
+
+const api: Record<string, Handler> = {
+  "GET /api/here": here,
+  "GET /api/state": async () => {
+    const mine = await here();
+    return {
+      me: config.id,
+      username: account?.username,
+      settings,
+      hosts: [
+        { ...mine, online: true },
+        ...config.peers.map((peer) => ({ threads: [], usage: [], ...peerState(peer.id), id: peer.id, name: peer.name, url: peer.url, online: !!peerState(peer.id) })),
+      ],
+    };
+  },
+  "GET /api/thread": async (_request, url) => {
+    const id = threadId(url.searchParams.get("id"));
+    const which = provider(url.searchParams.get("provider"));
+    const run = runs.get(id);
+    const saved = (await findThread(which, id)) !== null;
+    let items = saved ? await (which === "claude" ? claudeHistory(id) : codexHistory(id)) : [];
+    if (run) {
+      // The saved file already holds part of the running turn. Drop that part and use the live rows.
+      const from = items.findLastIndex((item) => item.kind === "user" && item.text === run.items[0]?.text);
+      if (from >= 0) items = items.slice(0, from);
+      items = [...items, ...run.items];
+    }
+    return { items, state: run?.state ?? "idle", request: run?.requests[0]?.request ?? null };
+  },
+  "POST /api/send": async (request) => {
+    const input = await body<Record<string, any>>(request);
+    const which = provider(input.provider);
+    const id = input.id ? threadId(input.id) : null;
+    const text = String(input.text ?? "").trim();
+    const files = await Promise.all((Array.isArray(input.files) ? input.files : []).slice(0, 20).map((name: string) => shelfPath(name)));
+    if (!text && !files.length) throw new UserError("Write a message first");
+    const known = id ? (await threadsNow()).find((thread) => thread.id === id) : undefined;
+    if (id && !known) throw new UserError("That thread is not on this computer", 404);
+    if (known?.elsewhere && known.state === "working" && !input.anyway && Date.now() - Date.parse(known.lastActivityAt) < 15_000)
+      throw new UserError("This thread is busy in another app right now. Wait for it to finish", 409);
+    const options = {
+      id,
+      cwd: known?.cwd ?? String(input.cwd ?? ""),
+      text: text || "Look at these files",
+      files,
+      mode: (["ask", "edits", "plan"].includes(input.mode) ? input.mode : "ask") as Mode,
+      model: /^[\w.:[\]-]{0,80}$/.test(input.model ?? "") ? (input.model ?? "") : "",
+    };
+    if (!path.isAbsolute(options.cwd)) throw new UserError("Pick a project folder first");
+    return { id: await (which === "claude" ? sendClaude(options) : sendCodex(options)) };
+  },
+  "POST /api/answer": async (request) => {
+    const { id, requestId, allow, answers } = await body<Answer & { id: string; requestId: string }>(request);
+    const waiting = runs.get(threadId(id))?.requests.find((item) => item.request.id === requestId);
+    if (!waiting) throw new UserError("That was already answered", 409);
+    waiting.answer({ allow: allow === true, answers });
+    return { ok: true };
+  },
+  "POST /api/stop": async (request) => {
+    runs.get(threadId((await body(request)).id))?.stop();
+    return { ok: true };
+  },
+  "POST /api/dismiss": async (request) => {
+    const id = threadId((await body(request)).id);
+    if (runs.get(id)?.state === "failed") runs.delete(id);
+    emit({ type: "board" });
+    return { ok: true };
+  },
+  "GET /api/memory": async (_request, url) => {
+    const { project } = await projectOf(url.searchParams.get("root") ?? "");
+    return { files: await readMemory(project.root) };
+  },
+  "GET /api/files": async () => ({ files: await listFiles() }),
+  "GET /api/file": async (_request, url, response) => {
+    const name = url.searchParams.get("name") ?? "";
+    const stream = await openFile(name);
+    response.writeHead(200, {
+      "content-type": "application/octet-stream",
+      "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(name)).replaceAll("'", "%27")}`,
+    });
+    await pipeline(stream, response);
+  },
+  "POST /api/file": async (request, url) => {
+    if (request.headers["content-type"] !== "application/octet-stream") throw new UserError("Expected a file", 415);
+    return { name: await saveFile(url.searchParams.get("name") ?? "file", request) };
+  },
+  "POST /api/file/remove": async (request) => {
+    await removeFile(String((await body(request)).name ?? ""));
+    return { ok: true };
+  },
+  "POST /api/settings": async (request) => {
+    const before = settings.calendarUrl;
+    saveSettings({ ...cleanSettings(await body(request), settings), updatedAt: Date.now() });
+    if (settings.calendarUrl !== before) await readCalendar();
+    emit({ type: "settings" });
+    return { settings, calendar };
+  },
+  "POST /api/computer": async (request) => {
+    const input = await body(request);
+    if (typeof input.name === "string" && input.name.trim()) config.name = input.name.trim().slice(0, 60);
+    if (typeof input.sync === "boolean") config.sync = input.sync;
+    if (typeof input.devices === "boolean") {
+      if (input.devices && !tailscaleAddress())
+        throw new UserError("Tailscale is not on. Open Tailscale, connect, and try again");
+      config.devices = input.devices;
+    }
+    saveConfig();
+    listenWide();
+    emit({ type: "board" });
+    return { ok: true };
+  },
+  "POST /api/unlink": async (request) => {
+    removePeer(threadId((await body(request)).id));
+    return { ok: true };
+  },
+  "POST /api/sync": async () => {
+    await syncAll();
+    return { ok: true };
+  },
+  "POST /api/signout": async (request, _url, response) => {
+    endSession(cookieOf(request));
+    response.setHeader("set-cookie", `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
+    return { ok: true };
+  },
+  "GET /api/sync/index": readIndex,
+  "GET /api/sync/hash": async (_request, { searchParams: q }) => ({
+    hash: await serveHash(provider(q.get("provider")), threadId(q.get("id")), q.get("name") ?? "", Number(q.get("length")) || 0),
+  }),
+  "GET /api/sync/chunk": async (_request, { searchParams: q }, response) => {
+    const chunk = await serveChunk(provider(q.get("provider")), threadId(q.get("id")), q.get("name") ?? "", Number(q.get("start")) || 0);
+    response.writeHead(200, { "content-type": "application/octet-stream" });
+    response.end(chunk);
+  },
+};
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2",
+  ".webmanifest": "application/manifest+json",
+};
+/** The few packages the page loads, straight from node_modules, so there is no build step. */
+const LIBS: Record<string, string> = {
+  preact: "preact/dist/preact.mjs",
+  hooks: "preact/hooks/dist/hooks.mjs",
+  htm: "htm/dist/htm.mjs",
+  marked: "marked/lib/marked.esm.js",
+  purify: "dompurify/dist/purify.es.mjs",
+};
+
+async function serveFile(pathname: string, response: ServerResponse): Promise<void> {
+  const lib = /^\/lib\/(\w+)$/.exec(pathname)?.[1];
+  const font = /^\/fonts\/((?:geist|figtree|source-serif-4)\/(?:index\.css|files\/[\w-]+\.woff2))$/.exec(pathname)?.[1];
+  const modules = path.join(ROOT, "node_modules");
+  const file = lib
+    ? path.join(modules, LIBS[lib] ?? "")
+    : font
+      ? path.join(modules, "@fontsource-variable", font)
+      : path.join(WEB, pathname === "/" ? "index.html" : decodeURIComponent(pathname));
+  const inside = file.startsWith(WEB + path.sep) || lib || font;
+  const data = inside ? await readFile(file).catch(() => null) : null;
+  if (!data) throw new UserError("Not found", 404);
+  response.writeHead(200, {
+    "content-type": TYPES[path.extname(file)] ?? "application/octet-stream",
+    "cache-control": font ? "max-age=86400" : "no-cache",
+  });
+  // The hooks package asks for "preact" by name, which a browser cannot look up by itself.
+  response.end(lib ? data.toString("utf8").replace(/from\s*"preact"/g, 'from "/lib/preact"') : data);
+}
+
+function events(response: ServerResponse): void {
+  response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+  response.write(": hello\n\n");
+  const stop = listen((event) => response.write(`data: ${JSON.stringify(event)}\n\n`));
+  const beat = setInterval(() => response.write(": still here\n\n"), 15_000);
+  response.on("close", () => {
+    clearInterval(beat);
+    stop();
+  });
+}
+
+/** Passes a request on to another computer, so one screen can work with both. */
+async function forward(peerId: string, request: IncomingMessage, url: URL, response: ServerResponse): Promise<void> {
+  const peer = config.peers.find((item) => item.id === peerId);
+  if (!peer) throw new UserError("Unknown computer", 404);
+  url.searchParams.delete("host");
+  const hasBody = request.method === "POST";
+  const answer = await callPeer(
+    peer,
+    `${url.pathname}${url.search}`,
+    {
+      method: request.method,
+      ...(hasBody
+        ? { body: Readable.toWeb(request) as ReadableStream, duplex: "half", headers: { "content-type": request.headers["content-type"] ?? "" } }
+        : {}),
+    } as RequestInit,
+    120_000,
+  );
+  response.writeHead(answer.status, { "content-type": answer.headers.get("content-type") ?? "application/json" });
+  if (answer.body) await pipeline(Readable.fromWeb(answer.body as any), response);
+  else response.end();
+}
+
+/** Blocks other websites: a page elsewhere may not talk to Homebase, even through a made-up host name. */
+function isOwnPage(request: IncomingMessage): boolean {
+  const host = request.headers.host ?? "";
+  const name = host.replace(/:\d+$/, "");
+  const known = ["127.0.0.1", "localhost"].includes(name) || isTailscale(name) || name.endsWith(".ts.net");
+  const { origin } = request.headers;
+  return known && (!origin || origin === `http://${host}` || origin === `https://${host}`);
+}
+
+async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  response.setHeader("x-content-type-options", "nosniff");
+  response.setHeader("referrer-policy", "no-referrer");
+  response.setHeader(
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  );
+  if (!isOwnPage(request)) throw new UserError("Not allowed", 403);
+  const url = new URL(request.url ?? "/", "http://homebase");
+  const route = `${request.method} ${url.pathname}`;
+  let handler = open[route];
+  if (!handler && (url.pathname.startsWith("/api/") || url.pathname === "/events")) {
+    if (!hasSession(cookieOf(request)) && !isPeerSecret(bearerOf(request))) throw new UserError("Sign in first", 401);
+    if (route === "GET /events") return events(response);
+    const host = url.searchParams.get("host");
+    if (host && host !== config.id) return forward(host, request, url, response);
+    handler = api[route];
+    if (!handler) throw new UserError("Not found", 404);
+  }
+  if (!handler) {
+    if (request.method !== "GET") throw new UserError("Not found", 404);
+    return serveFile(url.pathname, response);
+  }
+  const result = await handler(request, url, response);
+  if (response.headersSent) return;
+  response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+  response.end(JSON.stringify(result));
+}
+
+function serve(request: IncomingMessage, response: ServerResponse): void {
+  handle(request, response).catch((error: unknown) => {
+    const known = error instanceof UserError;
+    if (!known) console.error(error);
+    if (response.headersSent) return void response.destroy();
+    response.writeHead(known ? error.status : 500, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: known ? error.message : "Something went wrong in Homebase" }));
+  });
+}
+
+let wide: Server | null = null;
+let wideAt = "";
+/** Listens on the Tailscale address only, never on the home network, and only when you turned it on. */
+function listenWide(): void {
+  const address = config.devices && account ? tailscaleAddress() : null;
+  if (wide && wideAt === address) return;
+  wide?.close();
+  wide?.closeAllConnections();
+  wide = null;
+  if (!address) return;
+  wideAt = address;
+  const server = createServer(serve);
+  wide = server;
+  server.on("error", (error) => {
+    console.error(`Could not listen on Tailscale: ${error.message}`);
+    if (wide === server) wide = null;
+  });
+  server.listen(PORT, address);
+}
+
+const main = createServer(serve);
+main.on("error", (error: NodeJS.ErrnoException) => {
+  console.error(error.code === "EADDRINUSE" ? "Homebase is already running" : error.message);
+  process.exit(error.code === "EADDRINUSE" ? 3 : 1);
+});
+main.listen(PORT, "127.0.0.1", () => {
+  console.log(`Homebase is on http://127.0.0.1:${PORT}`);
+  process.send?.("ready");
+});
+listenWide();
+startPeers();
+
+/** Tells the page when the desktop apps changed something. */
+let seen = "";
+async function look(): Promise<void> {
+  const threads = await threadsNow();
+  const now = JSON.stringify(threads.map((t) => [t.id, t.lastActivityAt, t.state, t.title]));
+  if (now !== seen) emit({ type: "board" });
+  seen = now;
+}
+const every = (ms: number, job: () => unknown) => {
+  const go = async () => {
+    await Promise.resolve(job()).catch((error) => console.error(error));
+    setTimeout(go, ms).unref();
+  };
+  void go();
+};
+every(3000, look);
+every(60_000, async () => {
+  await Promise.all([readCalendar(), readTools()]);
+  listenWide(); // Tailscale may have connected since.
+  emit({ type: "board" });
+});
+watch(WEB, { recursive: true }, () => emit({ type: "reload" }));
+watch(FILES, () => emit({ type: "files" }));
+
+const quit = () => {
+  for (const run of runs.values()) run.stop();
+  stopCodex();
+  process.exit(0);
+};
+process.on("SIGTERM", quit);
+process.on("SIGINT", quit);
+process.on("disconnect", quit);

@@ -1,0 +1,51 @@
+# Homebase
+
+One place for Claude and Codex on all your computers. Your threads, projects, files and calendar on one screen, and it is yours to change.
+
+![Home](docs/home.png)
+
+## What it does
+
+- **Threads**: shows the Claude and Codex threads saved on your computers and carries them on, with the same history the desktop apps use. Allow or deny what they want to do, and see when subagents are working.
+- **Your accounts**: the real Claude and Codex pages in one window, side by side.
+- **Files**: anything you download from either page lands on a shelf. Drag it into the other one, or into a thread.
+- **Two computers**: threads and memory copy across by themselves when both computers use the same Claude or Codex account. A thread is only ever added or extended. Nothing is deleted.
+- **Home**: cards you can drag, resize and hide. Change the name, colors, font and text size.
+- **Change this app**: tell Claude what you want different, and it edits the app's own code.
+
+## Start it
+
+You need [Node](https://nodejs.org) 22 or newer.
+
+**Windows**: press Code, then Download ZIP, unpack it somewhere it can stay, and double-click `Start Homebase.cmd`.
+
+**Mac**: open Terminal and paste this. macOS blocks downloaded files like this one when you double-click them, and this way avoids that.
+
+```sh
+git clone https://github.com/bakpakdev/homebase.git ~/homebase && ~/homebase/"Start Homebase.command"
+```
+
+The first start takes a few minutes and adds a Homebase icon: on the desktop and Start menu on Windows, in the Applications folder of your home folder on Mac. Setup steps open by themselves.
+
+## A second computer
+
+1. Turn on [Tailscale](https://tailscale.com) on both computers.
+2. On the first one, open Customize and turn on **Let my other devices in**.
+3. Start Homebase on the second one and choose **I already have an account on my other computer**. Your settings and calendar come along.
+
+A phone with Tailscale can open the same address in its browser.
+
+## Good to know
+
+- Your account, password and settings stay in `.homebase` in your home folder, on your computers only. Passwords are stored scrambled.
+- Homebase listens on your own computer, and on Tailscale only if you turn that on.
+- Anyone who signs in can run Claude and Codex on your computers, so use a strong password.
+- If you carry the same thread on from both computers at once, the two versions stay apart, one on each.
+- Closing the window keeps Homebase running in the corner of the screen. Quit it from there.
+- Homebase is not made by Anthropic or OpenAI.
+
+## Working on it
+
+`npm run typecheck` and `npm test` check it. `CLAUDE.md` explains how the code is laid out.
+
+Apache-2.0. The calendar reader in `server/vendor` is [ical.js](https://github.com/kewisch/ical.js), under MPL-2.0.

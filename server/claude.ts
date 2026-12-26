@@ -1,0 +1,264 @@
+import { randomUUID } from "node:crypto";
+import { stat } from "node:fs/promises";
+import { getSessionMessages, query, type Query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { ask, emit, finish, note, putItem, runs, setState, addText, type Run } from "./live.ts";
+import type { Meter } from "./codex.ts";
+import { FILES } from "./files.ts";
+import { isTyped, tidyTitle } from "./threads.ts";
+import { findTool, toolEnv } from "./tools.ts";
+import { UserError, type Item, type Request, type SendOptions } from "./types.ts";
+
+type Block = Record<string, any>;
+const short = (value: unknown, max = 4000) => {
+  const text = typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? "";
+  return text.length > max ? `${text.slice(0, max)}\n(cut here)` : text;
+};
+
+/** One plain line for what a tool is about to do. */
+export function describeTool(name: string, input: Block): { title: string; detail: string } {
+  const file = input.file_path ?? input.notebook_path;
+  switch (name) {
+    case "Bash":
+    case "PowerShell":
+      return { title: input.description || "Run a command", detail: short(input.command) };
+    case "Read":
+      return { title: `Read ${file}`, detail: "" };
+    case "Write":
+      return { title: `Write ${file}`, detail: short(input.content) };
+    case "Edit":
+      return { title: `Edit ${file}`, detail: short(`- ${input.old_string}\n+ ${input.new_string}`) };
+    case "Glob":
+    case "Grep":
+      return { title: `Search for ${input.pattern}`, detail: "" };
+    case "WebFetch":
+      return { title: `Open ${input.url}`, detail: "" };
+    case "WebSearch":
+      return { title: `Search the web for ${input.query}`, detail: "" };
+    case "Task":
+    case "Agent":
+      return { title: `Subagent: ${input.description ?? "working"}`, detail: short(input.prompt) };
+    case "ExitPlanMode":
+      return { title: "Start on this plan", detail: short(input.plan, 20_000) };
+    default:
+      return { title: name.replace(/^mcp__/, "").replaceAll("__", ": "), detail: short(input) };
+  }
+}
+
+function resultText(content: unknown): string {
+  if (typeof content === "string") return short(content);
+  if (!Array.isArray(content)) return "";
+  return short(content.map((part) => (part.type === "text" ? part.text : `(${part.type})`)).join("\n"));
+}
+
+/** Turns one saved or live Claude message into rows on the page. */
+function readMessage(type: string, message: Block, uuid: string, items: Item[]): Item[] {
+  const changed: Item[] = [];
+  const blocks: Block[] =
+    typeof message?.content === "string" ? [{ type: "text", text: message.content }] : (message?.content ?? []);
+  blocks.forEach((block, index) => {
+    if (block.type === "text" && type === "user") {
+      if (isTyped(block.text)) changed.push({ id: `${uuid}:${index}`, kind: "user", text: block.text });
+    } else if (block.type === "text") {
+      changed.push({ id: `${uuid}:${index}`, kind: "text", text: block.text });
+    } else if (block.type === "tool_use") {
+      const { title, detail } = describeTool(block.name, block.input ?? {});
+      changed.push({ id: block.id, kind: "tool", title, text: detail, status: "running" });
+    } else if (block.type === "tool_result") {
+      const tool = [...items, ...changed].find((item) => item.id === block.tool_use_id);
+      const output = resultText(block.content);
+      if (tool)
+        changed.push({
+          ...tool,
+          status: block.is_error ? "failed" : "done",
+          text: [tool.text, output].filter(Boolean).join("\n\n"),
+        });
+    }
+  });
+  return changed;
+}
+
+export async function claudeHistory(id: string): Promise<Item[]> {
+  const items: Item[] = [];
+  for (const entry of await getSessionMessages(id)) {
+    if (entry.parent_tool_use_id) continue;
+    for (const item of readMessage(entry.type, entry.message as Block, entry.uuid, items)) {
+      const at = items.findIndex((old) => old.id === item.id);
+      if (at < 0) items.push(item);
+      else items[at] = item;
+    }
+  }
+  // A tool with no saved answer was cut off; it is not still running.
+  return items.map((item) => (item.status === "running" ? { ...item, status: "done" as const } : item));
+}
+
+/** Messages for a running turn. Claude reads from it until it is closed. */
+class Inbox implements AsyncIterable<SDKUserMessage> {
+  private waiting: SDKUserMessage[] = [];
+  private wake: (() => void) | null = null;
+  private closed = false;
+  /** Messages Claude has not finished answering. */
+  open = 0;
+
+  push(text: string) {
+    this.open += 1;
+    this.waiting.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null });
+    this.wake?.();
+  }
+  close() {
+    this.closed = true;
+    this.wake?.();
+  }
+  async *[Symbol.asyncIterator]() {
+    while (true) {
+      const next = this.waiting.shift();
+      if (next) yield next;
+      else if (this.closed) return;
+      else await new Promise<void>((resolve) => (this.wake = resolve));
+    }
+  }
+}
+const inboxes = new Map<string, Inbox>();
+
+/** Claude only tells its limits to a running thread, so the last answer is kept. */
+export let claudeMeters: Meter[] = [];
+async function readMeters(turn: Query): Promise<void> {
+  const usage = await turn.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true });
+  const windows = [
+    ["5 hours", usage.rate_limits?.five_hour],
+    ["This week", usage.rate_limits?.seven_day],
+  ] as const;
+  claudeMeters = windows.flatMap(([label, window]) =>
+    window && window.utilization !== null
+      ? [{ provider: "claude" as const, label, percent: window.utilization, resetsAt: window.resets_at }]
+      : [],
+  );
+}
+
+const withFiles = (options: SendOptions) =>
+  options.files.length ? `${options.text}\n\nFiles for you:\n${options.files.join("\n")}` : options.text;
+
+export async function sendClaude(options: SendOptions): Promise<string> {
+  const text = withFiles(options);
+  const busy = options.id ? inboxes.get(options.id) : undefined;
+  if (busy && options.id) {
+    putItem(runs.get(options.id)!, { id: randomUUID(), kind: "user", text });
+    busy.push(text);
+    return options.id;
+  }
+  if (!(await stat(options.cwd).catch(() => null))?.isDirectory())
+    throw new UserError(`This project's folder is not on this computer yet: ${options.cwd}`);
+
+  const id = options.id ?? randomUUID();
+  const inbox = new Inbox();
+  const stop = new AbortController();
+  const run: Run = {
+    provider: "claude",
+    id,
+    cwd: options.cwd,
+    title: tidyTitle(options.text),
+    startedAt: Date.now(),
+    state: "working",
+    items: [],
+    requests: [],
+    stop: () => {
+      inbox.close();
+      void turn.interrupt().catch(() => {});
+      setTimeout(() => stop.abort(), 3000).unref();
+    },
+  };
+  let errors = "";
+  const tool = await findTool("claude");
+  const turn: Query = query({
+    prompt: inbox,
+    options: {
+      cwd: options.cwd,
+      ...(options.id ? { resume: id } : { sessionId: id }),
+      ...(options.model ? { model: options.model } : {}),
+      ...(tool ? { pathToClaudeCodeExecutable: tool } : {}),
+      permissionMode: options.mode === "edits" ? "acceptEdits" : options.mode === "plan" ? "plan" : "default",
+      systemPrompt: { type: "preset", preset: "claude_code" },
+      settingSources: ["user", "project", "local"],
+      additionalDirectories: [FILES],
+      includePartialMessages: true,
+      env: toolEnv(),
+      abortController: stop,
+      stderr: (chunk) => (errors = (errors + chunk).slice(-2000)),
+      canUseTool: async (name, input, { signal }) => {
+        const question = name === "AskUserQuestion" ? (input.questions as Block[] | undefined) : undefined;
+        const request: Request = question
+          ? {
+              id: randomUUID(),
+              kind: "question",
+              title: "Claude has a question",
+              detail: "",
+              questions: question.map((item) => ({
+                id: item.question,
+                text: item.question,
+                many: !!item.multiSelect,
+                options: (item.options ?? []).map((o: Block) => ({ label: o.label, detail: o.description ?? "" })),
+              })),
+            }
+          : { id: randomUUID(), kind: "allow", ...describeTool(name, input) };
+        const answer = await ask(run, request, signal);
+        if (!answer.allow) return { behavior: "deny", message: "The person said no to this." };
+        return { behavior: "allow", updatedInput: question ? { ...input, answers: answer.answers ?? {} } : input };
+      },
+    },
+  });
+  runs.set(id, run);
+  inboxes.set(id, inbox);
+  putItem(run, { id: randomUUID(), kind: "user", text });
+  setState(run, "working");
+  inbox.push(text);
+  emit({ type: "board" });
+  void follow(run, turn, inbox, () => errors);
+  return id;
+}
+
+async function follow(run: Run, turn: Query, inbox: Inbox, errors: () => string): Promise<void> {
+  let failed = false;
+  let live = "";
+  let streamed: string[] = [];
+  try {
+    for await (const message of turn) {
+      if (message.type === "system" && message.subtype === "init") void readMeters(turn).catch(() => {});
+      if (message.type === "stream_event" && !message.parent_tool_use_id) {
+        const event = message.event as Block;
+        if (event.type === "message_start") streamed = [];
+        if (event.type === "content_block_start" && event.content_block.type === "text") {
+          live = `live:${randomUUID()}`;
+          streamed.push(live);
+        }
+        if (event.type === "content_block_delta" && event.delta.type === "text_delta")
+          addText(run, live, event.delta.text);
+      } else if ((message.type === "assistant" || message.type === "user") && !message.parent_tool_use_id) {
+        if (message.type === "user" && message.isSynthetic) continue;
+        for (const item of readMessage(message.type, message.message as Block, message.uuid ?? randomUUID(), run.items)) {
+          // The person's own words are already on the page, and text already arrived piece by piece.
+          if (item.kind === "user") continue;
+          if (item.kind === "text" && streamed.length) item.id = streamed.shift()!;
+          putItem(run, item);
+        }
+      } else if (message.type === "result") {
+        inbox.open -= 1;
+        if (message.is_error && message.subtype !== "success") {
+          failed = true;
+          note(run, message.errors?.join("\n") || "Claude stopped with a problem");
+        } else failed = message.is_error;
+        // Closing lets the desktop app pick the thread up from exactly here.
+        if (inbox.open <= 0) {
+          inboxes.delete(run.id);
+          inbox.close();
+        }
+      }
+    }
+  } catch (error) {
+    if (inbox.open > 0) {
+      failed = true;
+      note(run, errors().trim() || (error instanceof Error ? error.message : "Claude stopped with a problem"));
+    }
+  } finally {
+    if (inboxes.get(run.id) === inbox) inboxes.delete(run.id);
+    finish(run, failed);
+  }
+}
