@@ -103,15 +103,16 @@ function Everyone({ crew, onOpen }) {
   }))} />`;
 }
 
-function OfficeCard({ crew, onOpen }) {
+function OfficeCard({ app, crew, onOpen }) {
   const [wanted, setWanted] = useState(false);
   const busy = crew.working.length;
   const some = busy + crew.ready.length + crew.resting.length > 0;
   const practice = !busy && (wanted || !some);
   return html`<section class="card game"><header><h2>${practice ? "Practice run" : "The office"}</h2>
-      <small>${busy ? `${busy} working` : practice ? "Made up, to show how it goes" : "Everyone is on a break"}</small>
+      <small>${busy ? `${busy} working` : practice ? "Made up, to show how it goes" : app.pins.length ? "Nobody is working on your computers" : "Everyone is on a break"}</small>
       ${!busy && some && html`<${Button} onClick=${() => setWanted(!wanted)}>${practice ? "Back to your helpers" : "Watch a practice run"}<//>`}</header>
     ${practice ? html`<${Practice} />` : html`<${Everyone} crew=${crew} onOpen=${onOpen} />`}
+    ${!busy && !practice && app.pins.length > 0 && html`<p class="muted elsewhere"><b>Working in your claude.ai project?</b> Helpers there run online and don't show here. To see them at their desks, pick "Work in a local folder" when you start the job, or start it here in Homebase</p>`}
     ${!busy && html`<div class="actions left"><span class="muted">Give them something to do</span>${ASKS.map(([name, text]) => html`<${Button} key=${name} icon="branch" onClick=${() => start(text)}>${name}<//>`)}</div>`}
   </section>`;
 }
@@ -124,7 +125,7 @@ export const MadeCrew = ({ list, onOpen }) => html`<ul class="crew">${list.map((
 
 /** A claude.ai project keeps its threads and helpers online, and there is no way to read them from here. */
 const Online = ({ app }) => html`<section class="card"><header><h2>In your claude.ai projects</h2></header>
-  <p class="muted">Helpers inside a claude.ai project run online, so they can't walk around in this office. You see them on the project's own page. To see them here, say in your message there that it should run on your computer, in ${app.projects.length && app.section ? `the ${app.projects[0].name} folder` : "the project's folder"}</p>
+  <p class="muted">Helpers inside a claude.ai project run online, so they can't walk around in this office. You see them on the project's own page. To see them here, pick "Work in a local folder" when you start the job there, then ${app.projects.length && app.section ? `the ${app.projects[0].name} folder` : "the project's folder"}</p>
   ${app.pins.length > 0 && html`<ul class="rows">${app.pins.map((pin) => html`<li key=${pin.url}><button class="row" onClick=${() => app.openPin(pin)}><${Icon} name="arrow" /><span class="title">${pin.name}</span><small>Open</small></button></li>`)}</ul>`}
   <div class="actions left"><${Button} icon="plus" onClick=${() => app.popup(app.section && app.settings.pins.length ? { section: app.section.id } : "customize")}>Add a claude.ai project<//></div></section>`;
 
@@ -195,7 +196,7 @@ export function SubagentsView({ app }) {
   const empty = app.section && !app.section.projects.length;
   return html`<main class="page"><${PageHead} app=${app} title="Subagents"><${Button} primary icon="plus" onClick=${() => start("Use subagents to ")}>Send helpers<//><//>
     ${empty && html`<${NoProjects} app=${app} />`}
-    ${crew && html`<${OfficeCard} crew=${crew} onOpen=${setOpen} />`}
+    ${crew && html`<${OfficeCard} app=${app} crew=${crew} onOpen=${setOpen} />`}
     <div class="grid"><div class="stack helpers">
       <${Online} app=${app} />
       ${crew?.made.length > 0 && html`<section class="card"><header><h2>Made by you</h2></header><${MadeCrew} list=${crew.made} onOpen=${setOpen} /></section>`}
