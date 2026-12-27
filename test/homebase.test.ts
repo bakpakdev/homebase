@@ -84,6 +84,37 @@ test("subagents: one that went quiet has stopped, but a long step gets more time
   assert.equal(summarize("codex", [{ type: "event_msg", payload: { type: "turn_aborted" } }], {}, now)?.end, "failed");
 });
 
+test("subagents you made show before their first job, and as that job while they work", async () => {
+  const fs = await import("node:fs/promises");
+  const { readClaudeAgent, readCodexAgent, readMade } = await import("../server/team.ts");
+  assert.deepEqual(readClaudeAgent("---\nname: icon-artist\ndescription: >\n  Draws icons.\n  Use it for logos\ntools: Read\n---\nYou draw"), { name: "icon-artist", about: "Draws icons. Use it for logos" });
+  assert.equal(readClaudeAgent('---\r\nname: "a"\r\ndescription: "Says \\"hi\\""\r\n---\r\n')?.about, 'Says "hi"');
+  assert.equal(readClaudeAgent("# Just notes"), null);
+  assert.deepEqual(readCodexAgent('developer_instructions = """\nname = "wrong"\n"""\nname = "tester"\ndescription = "Tests it"\n[mcp]\nname = "x"'), { name: "tester", about: "Tests it" });
+  const root = path.join(home, "made");
+  await fs.mkdir(path.join(root, ".claude", "agents", "art"), { recursive: true });
+  await fs.mkdir(path.join(root, "web"), { recursive: true });
+  await fs.writeFile(path.join(root, ".claude", "agents", "art", "icons.md"), "---\nname: icon-artist\ndescription: Draws icons\n---\n");
+  const project = { key: "p", name: "Made", root };
+  const made = await readMade([{ cwd: path.join(root, "web"), project, hasFolder: true }]);
+  assert.deepEqual(made, [{ provider: "claude", name: "icon-artist", about: "Draws icons", project: "p" }]);
+  const lists = [{ host: "pc", items: [], made }, { host: "mac", items: [], made }];
+  assert.deepEqual(board.crewOf(lists, [], [project]).ready.map((one: any) => one.kind), ["icon-artist"]);
+  assert.equal(board.crewOf(lists, [], []).made.length, 0, "only in the section of its project");
+  const job = { id: "j", provider: "claude", kind: "icon-artist", task: "Draw", state: "working", parent: { project } };
+  const busy = board.crewOf(lists, [job], [project]);
+  assert.deepEqual([busy.ready.length, busy.working[0].seat, busy.made[0].state], [0, busy.made[0].id, "working"]);
+});
+
+test("a section without projects gets the ones that share its name", () => {
+  const group = (name: string, projects: string[] = []) => ({ name, projects, pins: [] });
+  const projects = [{ key: "q", name: "scroll-the-quran" }, { key: "h", name: "homebase" }, { key: "x", name: "popup", hidden: true }];
+  const found = (name: string) => board.withProjects([group(name)], projects)[0].projects;
+  assert.deepEqual([found("Quran Scroll"), found("quranscroll"), found("Home"), found("popup")], [["q"], ["q"], [], []]);
+  assert.deepEqual(board.withProjects([group("Other", ["q"]), group("Quran Scroll")], projects)[1].projects, [], "not when it is in another section");
+  assert.deepEqual(board.withProjects([group("Quran Scroll")], [], [{ url: "u", name: "Quran Scroll" }])[0].pins, ["u"]);
+});
+
 test("a subagent is dressed for its kind, or for the first word of its task that names a job", () => {
   const job = (kind: string, task: string) => board.jobOf({ kind, task });
   assert.equal(job("Explore", "Build a list"), "scout");

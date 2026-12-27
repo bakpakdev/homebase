@@ -60,8 +60,8 @@ export function Ask({ thread, request }) {
 const MODES = { ask: "Ask before changes", edits: "Allow file edits", plan: "Plan only" };
 const drafts = new Map();
 /** Puts words in the box of a new thread, also when it is already open. */
-export function draft(text) {
-  drafts.set("new:", text);
+export function draft(text, project = "") {
+  drafts.set(`new:${project}`, text);
   dispatchEvent(new CustomEvent("draft", { detail: text }));
 }
 

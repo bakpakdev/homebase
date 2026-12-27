@@ -1,6 +1,6 @@
 // Subagents: what each helper of Claude and Codex was asked, is doing and answered, and how they work.
-import { ago, api, Button, count, html, Popup, State, useEffect, useMemo, useNow, useState } from "/ui.js";
-import { jobOf, mergeSubagents } from "/board.js";
+import { ago, api, Button, count, html, Icon, Popup, State, useEffect, useMemo, useNow, useState } from "/ui.js";
+import { crewOf, jobOf, mergeSubagents } from "/board.js";
 import { Office, SAY } from "/office.js";
 import { Figure, JOBS } from "/figures.js";
 import { PageHead } from "/motion.js";
@@ -19,19 +19,21 @@ function took({ startedAt, lastAt, state }, now) {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} hr ${minutes % 60} min`;
 }
 
-/** Every computer reads its own. `null` until the first answer. */
-function useSubagents(app) {
+/** Every computer reads its own. `null` until the first answer. What `crewOf` makes of it, with `all` that had a job. */
+export function useSubagents(app) {
   const [lists, setLists] = useState(null);
   const online = app.hosts.filter((host) => host.online).map((host) => host.id);
   const load = async () => {
     const next = await Promise.all(online.map((host) =>
-      api("/api/subagents", undefined, host === app.me.id ? undefined : host).then(({ items }) => ({ host, items }), () => null)));
+      api("/api/subagents", undefined, host === app.me.id ? undefined : host).then((data) => ({ host, ...data }), () => null)));
     // A computer that did not answer this time keeps what it said last.
     setLists((old) => online.map((host, at) => next[at] ?? old?.find((item) => item.host === host)).filter(Boolean));
   };
   useEffect(() => { load(); }, [online.join()]);
   useEvents((event) => { if (event.type === "board") load(); });
-  return lists && mergeSubagents(lists, app.threads);
+  if (!lists) return null;
+  const all = mergeSubagents(lists, app.threads);
+  return { all, ...crewOf(lists, all, app.projects) };
 }
 
 const ASKS = [
@@ -90,27 +92,46 @@ function Practice() {
 }
 
 /** Everyone in one office: the threads with helpers at work, their helpers, and the latest ones that are on a break. */
-function Everyone({ all, onOpen }) {
-  const working = all.filter((item) => item.state === "working").slice(0, 18);
+function Everyone({ crew, onOpen }) {
+  const working = crew.working.slice(0, 18);
   const parents = [...new Map(working.map((item) => [item.thread, item.parent])).values()];
-  const resting = all.filter((item) => item.state !== "working").slice(0, innerWidth < 760 ? 4 : 8);
-  const people = useMemo(() => [...working, ...resting].map((item) => ({ ...item, name: nameOf(item), boss: item.thread })), [all]);
-  return html`<${Office} people=${people} onOpen=${onOpen} bosses=${parents.map((parent) => ({
+  // The ones you made come first, so a new one is always seen.
+  const resting = [...crew.ready.slice(0, 16), ...crew.resting].slice(0, Math.max(innerWidth < 760 ? 4 : 8, Math.min(16, crew.ready.length)));
+  const people = [...working, ...resting].map((item) => ({ ...item, id: item.seat, name: nameOf(item), boss: item.thread }));
+  return html`<${Office} people=${people} onOpen=${(item) => onOpen(item.open)} bosses=${parents.map((parent) => ({
     id: parent.id, provider: parent.provider, name: parent.provider === "claude" ? "Claude" : "Codex", text: parent.title, open: () => go("thread", parent.host, parent.id, parent.provider),
   }))} />`;
 }
 
-function OfficeCard({ all, onOpen }) {
+function OfficeCard({ crew, onOpen }) {
   const [wanted, setWanted] = useState(false);
-  const busy = all.filter((item) => item.state === "working").length;
-  const practice = !busy && (wanted || !all.length);
+  const busy = crew.working.length;
+  const some = busy + crew.ready.length + crew.resting.length > 0;
+  const practice = !busy && (wanted || !some);
   return html`<section class="card game"><header><h2>${practice ? "Practice run" : "The office"}</h2>
       <small>${busy ? `${busy} working` : practice ? "Made up, to show how it goes" : "Everyone is on a break"}</small>
-      ${!busy && all.length > 0 && html`<${Button} onClick=${() => setWanted(!wanted)}>${practice ? "Back to your helpers" : "Watch a practice run"}<//>`}</header>
-    ${practice ? html`<${Practice} />` : html`<${Everyone} all=${all} onOpen=${onOpen} />`}
+      ${!busy && some && html`<${Button} onClick=${() => setWanted(!wanted)}>${practice ? "Back to your helpers" : "Watch a practice run"}<//>`}</header>
+    ${practice ? html`<${Practice} />` : html`<${Everyone} crew=${crew} onOpen=${onOpen} />`}
     ${!busy && html`<div class="actions left"><span class="muted">Give them something to do</span>${ASKS.map(([name, text]) => html`<${Button} key=${name} icon="branch" onClick=${() => start(text)}>${name}<//>`)}</div>`}
   </section>`;
 }
+
+/** The ones you made. They show here as soon as their file is there, also before their first job. */
+export const MadeCrew = ({ list, onOpen }) => html`<ul class="crew">${list.map((item, at) => html`<li key=${item.id} style=${{ "--i": Math.min(at, 12) }}>
+  <button type="button" class="tile" data-state=${item.state} onClick=${() => onOpen(item)}>
+    <${Figure} provider=${item.provider} job=${jobOf(item)} state="working" />
+    <strong>${nameOf(item)}</strong><span class="task">${item.about || "No description yet"}</span><small class="does">${SAY[item.state]}, ${item.project?.name ?? "all projects"}</small></button></li>`)}</ul>`;
+
+/** A claude.ai project keeps its threads and helpers online, and there is no way to read them from here. */
+const Online = ({ app }) => html`<section class="card"><header><h2>In your claude.ai projects</h2></header>
+  <p class="muted">Helpers inside a claude.ai project run online, so they can't walk around in this office. You see them on the project's own page</p>
+  ${app.pins.length > 0 && html`<ul class="rows">${app.pins.map((pin) => html`<li key=${pin.url}><button class="row" onClick=${() => app.openPin(pin)}><${Icon} name="arrow" /><span class="title">${pin.name}</span><small>Open</small></button></li>`)}</ul>`}
+  <div class="actions left"><${Button} icon="plus" onClick=${() => app.popup(app.section && app.settings.pins.length ? { section: app.section.id } : "customize")}>Add a claude.ai project<//></div></section>`;
+
+/** A section that has no projects would stay empty without a word. */
+const NoProjects = ({ app }) => html`<section class="card"><header><h2>${app.section.name} has no projects yet</h2></header>
+  <p class="muted">Pick the folders that belong to it. Their helpers then show here by themselves, also every new one you make</p>
+  <div class="actions left"><${Button} primary icon="folder" onClick=${() => app.popup({ section: app.section.id })}>Pick projects<//></div></section>`;
 
 function Resting({ list, onOpen }) {
   const [limit, setLimit] = useState(12);
@@ -147,16 +168,40 @@ function Details({ app, item, now, onClose }) {
   <//>`;
 }
 
-export function SubagentsView({ app }) {
-  const all = useSubagents(app);
+/** One you made: what it is for, and the jobs it had. */
+export function MadeDetails({ item, now, onOpen, onClose }) {
+  const ask = () => { onClose(); draft(`Use the ${item.kind} subagent to `, item.project?.key); go("new", item.project?.key ?? "", item.provider); };
+  return html`<${Popup} title=${`${nameOf(item)} for ${item.provider === "claude" ? "Claude" : "Codex"}`} wide onClose=${onClose}>
+    <div class="helper">
+      <div class="who"><${Figure} provider=${item.provider} job=${jobOf(item)} state="working" size=${64} /><span><strong>${item.about || "No description yet"}</strong><small>Works in ${item.project?.name ?? "all your projects"}</small></span></div>
+      <section><h3>Its latest jobs</h3>${item.jobs.length ? html`<ul class="rows">${item.jobs.slice(0, 12).map((job) => html`<li key=${job.id}><button type="button" class="row" onClick=${() => onOpen(job)}><span class="title">${job.task}</span><small>${SAY[job.state]}</small><small>${ago(job.lastAt, now)}</small></button></li>`)}</ul>`
+        : html`<p class="muted">Nothing yet. ${item.provider === "claude" ? "Claude gives it work when a job fits, or when you ask" : "Codex gives it work when you ask"}</p>`}</section>
+    </div>
+    <footer><${Button} primary icon="plus" onClick=${ask}>Give it a job<//></footer>
+  <//>`;
+}
+
+/** Whichever popup fits the one you clicked. */
+export function CrewPopup({ app, crew, open, setOpen }) {
   const now = useNow();
+  if (!open) return null;
+  if (open.made) return html`<${MadeDetails} item=${crew?.made.find((item) => item.id === open.id) ?? { jobs: [], ...open }} now=${now} onOpen=${setOpen} onClose=${() => setOpen(null)} />`;
+  return html`<${Details} key=${open.id} app=${app} item=${crew?.all.find((item) => item.id === open.id) ?? open} now=${now} onClose=${() => setOpen(null)} />`;
+}
+
+export function SubagentsView({ app }) {
+  const crew = useSubagents(app);
   const [open, setOpen] = useState(null);
-  const shown = open && (all?.find((item) => item.id === open.id) ?? open);
+  const empty = app.section && !app.section.projects.length;
   return html`<main class="page"><${PageHead} app=${app} title="Subagents"><${Button} primary icon="plus" onClick=${() => start("Use subagents to ")}>Send helpers<//><//>
-    ${all && html`<${OfficeCard} all=${all} onOpen=${setOpen} />`}
+    ${empty && html`<${NoProjects} app=${app} />`}
+    ${crew && html`<${OfficeCard} crew=${crew} onOpen=${setOpen} />`}
     <div class="grid"><div class="stack helpers">
-      ${all && html`<${Resting} list=${all.filter((item) => item.state !== "working")} onOpen=${setOpen} />`}</div>
+      <${Online} app=${app} />
+      ${crew?.made.length > 0 && html`<section class="card"><header><h2>Made by you</h2></header><${MadeCrew} list=${crew.made} onOpen=${setOpen} /></section>`}
+      ${crew && html`<${Resting} list=${crew.all.filter((item) => item.state !== "working")} onOpen=${setOpen} />`}
+      </div>
       <${Guide} /></div>
-    ${shown && html`<${Details} app=${app} item=${shown} now=${now} onClose=${() => setOpen(null)} />`}
+    <${CrewPopup} app=${app} crew=${crew} open=${open} setOpen=${setOpen} />
   </main>`;
 }

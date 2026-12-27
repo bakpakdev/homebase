@@ -40,6 +40,16 @@ export interface Subagent {
   answer: string;
 }
 
+/** A subagent you made yourself. It is there before it gets a job. */
+export interface Made {
+  provider: Provider;
+  name: string;
+  /** What it is for, in the words of its file. */
+  about: string;
+  /** The key of its project, or null when it works in all of them. */
+  project: string | null;
+}
+
 /** Something Claude or Codex waits for a person to answer. */
 export interface Request {
   id: string;

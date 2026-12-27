@@ -4,7 +4,7 @@ import { html, useEffect, useRef, useState } from "/ui.js";
 import { jobOf } from "/board.js";
 import { Figure } from "/figures.js";
 
-export const SAY = { working: "Working", waiting: "Waiting for answers", ready: "On a break", done: "Done", failed: "Stopped early" };
+export const SAY = { working: "Working", waiting: "Waiting for answers", ready: "Ready", done: "Done", failed: "Stopped early" };
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const LIGHT = { claude: "255, 157, 112", codex: "110, 196, 255" };
 
@@ -252,7 +252,7 @@ export function Office({ bosses, people, onOpen }) {
     ${width > 0 && bosses.map((boss) => html`<button type="button" class="person" key=${boss.id} data-state="waiting" ...${grab(boss.id, () => (boss.open ? boss.open() : hop(boss.id)))}>
       <${Figure} provider=${boss.provider} job="boss" size=${FIGURE.width} />
       <strong>${boss.name}</strong><span class="task">${boss.text}</span><small class="does">${SAY[people.some((item) => item.boss === boss.id && item.state === "working") ? "waiting" : "done"]}</small></button>`)}
-    ${width > 0 && people.map((item) => html`<button type="button" class="person" key=${item.id} data-state=${item.state} title=${item.state === "working" ? null : item.task}
+    ${width > 0 && people.map((item) => html`<button type="button" class="person" key=${item.id} data-state=${item.state} title=${item.state === "working" ? null : item.task || null}
       ...${grab(item.id, () => (onOpen ? onOpen(item) : hop(item.id)))}>
       <${Figure} provider=${item.provider} job=${jobOf(item)} size=${FIGURE.width} />
       <strong>${item.name}</strong>${item.state === "working" && html`<span class="task">${item.task}</span><small class="does">${SAY.working}</small>`}</button>`)}

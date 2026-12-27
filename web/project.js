@@ -4,11 +4,14 @@ import { PageHead } from "/motion.js";
 import { Composer, MemoryFiles, ThreadRow } from "/thread.js";
 import { go } from "/app.js";
 import { fileProject } from "/sections.js";
+import { CrewPopup, MadeCrew, useSubagents } from "/subagents.js";
 
 export function ProjectView({ app, id }) {
   const project = app.allProjects.find((item) => item.key === id);
   const [files, setFiles] = useState(null);
   const [name, setName] = useState(null);
+  const crew = useSubagents(app);
+  const [open, setOpen] = useState(null);
   const place = project?.places.find((item) => item.host === app.me.id) ?? project?.places[0];
   useEffect(() => {
     if (place) attempt(() => api(`/api/memory?root=${encodeURIComponent(place.root)}`, undefined, place.host)).then((data) => setFiles(data?.files ?? []));
@@ -16,6 +19,7 @@ export function ProjectView({ app, id }) {
   if (!project) return html`<main class="page"><p class="empty">No threads in this project yet</p></main>`;
   const change = (part) => app.save({ projects: { ...app.settings.projects, [id]: { ...app.settings.projects[id], ...part } } });
   const threads = app.threads.filter((thread) => thread.project.key === id);
+  const made = crew?.made.filter((item) => item.project?.key === id) ?? [];
   return html`<main class="page">
     <${PageHead} app=${app} title=${project.name}>
       ${name === null
@@ -34,6 +38,8 @@ export function ProjectView({ app, id }) {
         <${Composer} app=${app} fresh project=${id} onSent=${(host, thread, who) => go("thread", host, thread, who)} />
         <ul class="rows">${threads.map((thread) => html`<li key=${thread.id}><${ThreadRow} thread=${thread} /></li>`)}</ul></section>
       <section class="card" style=${{ "--width": 4 }}><header><h2>Memory</h2></header>${files === null ? html`<p class="muted">Opening</p>` : html`<${MemoryFiles} files=${files} />`}</section>
+      ${made.length > 0 && html`<section class="card" style=${{ "--width": 12 }}><header><h2>Subagents</h2></header><${MadeCrew} list=${made} onOpen=${setOpen} /></section>`}
     </div>
+    <${CrewPopup} app=${app} crew=${crew} open=${open} setOpen=${setOpen} />
   </main>`;
 }

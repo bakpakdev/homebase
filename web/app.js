@@ -1,6 +1,6 @@
 // The frame around every screen: sign-in, the sidebar, and which screen is open.
 import { api, attempt, Button, count, desktop, html, Icon, render, Toasts, useEffect, useRef, useState } from "/ui.js";
-import { colorOf, groupProjects, mergeEvents, mergeMail, mergeThreads, narrow, readHash } from "/board.js";
+import { colorOf, groupProjects, mergeEvents, mergeMail, mergeThreads, narrow, readHash, withProjects } from "/board.js";
 import { Home } from "/home.js";
 import { Opening, Tips } from "/motion.js";
 import { ProceedsView } from "/proceeds.js";
@@ -151,9 +151,10 @@ function Shell({ onSignOut }) {
     attempt(() => api("/api/settings", { setupSeen: true }));
   }, [seen]);
 
-  const settings = state?.settings;
   const hosts = state?.hosts;
-  const threads = state ? mergeThreads(hosts, settings.pinnedThreads) : [];
+  const threads = state ? mergeThreads(hosts, state.settings.pinnedThreads) : [];
+  const all = state ? groupProjects(threads, state.settings.projects) : [];
+  const settings = state && { ...state.settings, groups: withProjects(state.settings.groups, all, state.settings.pins) };
   const tabs = useTabs(state && { groups: settings.groups, threads });
   const place = tabs.active ? readHash(tabs.active.hash) : address;
   const section = settings?.groups.find((group) => group.id === tabs.section) ?? null;
@@ -162,7 +163,6 @@ function Shell({ onSignOut }) {
   useEffect(() => { if (look) wear(look); }, look ? [look.theme, look.compact, look.accent, look.font, look.size] : []);
   if (!state) return html`<main class="gate"><p class="muted">Opening</p></main>`;
 
-  const all = groupProjects(threads, settings.projects);
   const visible = new Set(all.filter((project) => !project.hidden).map((project) => project.key));
   const mine = hosts[0];
   const app = {

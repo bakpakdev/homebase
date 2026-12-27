@@ -58,6 +58,39 @@ export function mergeSubagents(lists, threads) {
   return [...byId.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
 }
 
+/**
+ * Everyone who can be in the office: the subagents you made, and what is known of the ones that had a job.
+ * One you made is always there, and while it works it is shown as that job.
+ */
+export function crewOf(lists, items, projects) {
+  const made = new Map();
+  for (const { host, made: mine } of lists)
+    for (const one of mine ?? []) {
+      const project = projects.find((item) => item.key === one.project);
+      const id = `made ${one.provider} ${one.project} ${one.name}`;
+      if ((project || one.project === null) && !made.has(id)) made.set(id, { id, host, provider: one.provider, kind: one.name, task: one.about, about: one.about, project, state: "ready", made: true });
+    }
+  const all = [...made.values()];
+  const free = new Set(all);
+  /** The one from the project itself comes before one that works everywhere. */
+  const whose = (item) => {
+    const same = all.filter((one) => one.provider === item.provider && one.kind === item.kind && (!one.project || one.project.key === item.parent.project.key));
+    return same.find((one) => one.project) ?? same[0];
+  };
+  const jobs = items.map((item) => ({ item, own: whose(item) }));
+  const working = jobs.filter(({ item }) => item.state === "working").map(({ item, own }) => {
+    // It keeps its own place, so the same figure gets up and walks to a desk. A second one at the same time is a new figure.
+    const seat = own && free.delete(own) ? own.id : item.id;
+    return { ...item, seat, open: item };
+  });
+  return {
+    working,
+    ready: [...free].map((one) => ({ ...one, seat: one.id, open: one })),
+    resting: jobs.filter(({ item, own }) => item.state !== "working" && !own).map(({ item }) => ({ ...item, seat: item.id, open: item })),
+    made: all.map((one) => ({ ...one, state: free.has(one) ? "ready" : "working", jobs: jobs.filter(({ own }) => own === one).map(({ item }) => item) })),
+  };
+}
+
 const JOB_WORDS = {
   guard: /secur|vulnerab|permission|secrets?\b|privacy/i,
   tester: /\btest|\bqa\b|verif|reproduc|\btry\b/i,
@@ -206,6 +239,30 @@ export function moodOf(days) {
 }
 
 /** The app as one section sees it: its own threads, projects, events and earnings. Without a section, everything. */
+const SMALL_WORDS = ["the", "and", "for", "app", "apps", "my", "a", "of"];
+/** A section without projects gets the ones that share its name, so it is not empty before you pick any. The same goes for its claude.ai projects. */
+export function withProjects(groups, projects, pins = []) {
+  const wordsOf = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word && !SMALL_WORDS.includes(word));
+  const same = (one, two) => {
+    const [a, b] = [wordsOf(one), wordsOf(two)];
+    const holds = (few, many) => few.length > 0 && few.every((word) => many.includes(word));
+    // "quranscroll" is also "scroll-the-quran".
+    const glued = (joined, parts) => joined.length === 1 && parts.length > 1 && parts.every((word) => joined[0].includes(word)) && parts.join("").length === joined[0].length;
+    return holds(a, b) || holds(b, a) || glued(a, b) || glued(b, a);
+  };
+  const fill = (groups, field, choices) => {
+    const taken = new Set(groups.flatMap((group) => group[field]));
+    return groups.map((group) => {
+      if (group[field].length) return group;
+      const found = choices.filter(({ id, name }) => !taken.has(id) && same(group.name, name)).map(({ id }) => id);
+      found.forEach((id) => taken.add(id));
+      return found.length ? { ...group, [field]: found } : group;
+    });
+  };
+  const own = projects.filter((project) => !project.hidden).map(({ key, name }) => ({ id: key, name }));
+  return fill(fill(groups, "projects", own), "pins", pins.map(({ url, name }) => ({ id: url, name })));
+}
+
 export function narrow(app, group) {
   if (!group) return app;
   const words = (group.words ?? "").toLowerCase().split(",").map((word) => word.trim()).filter(Boolean);
