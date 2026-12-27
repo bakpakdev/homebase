@@ -106,7 +106,9 @@ export function parseClaude(records: Rows): Parsed | null {
 }
 
 function sentBy(meta: Record<string, unknown>, source: unknown): Parsed["sent"] {
-  const spawn = ((source as { thread_spawn?: Record<string, unknown> } | null)?.thread_spawn ?? {}) as Record<string, unknown>;
+  // Codex also starts checks of its own this way, such as "guardian". Nobody sent those, so they are left out.
+  const spawn = (source as { thread_spawn?: Record<string, unknown> } | null)?.thread_spawn;
+  if (!spawn) return undefined;
   const read = (name: string) => [spawn[name], meta[name]].find((value) => typeof value === "string" && value) as string | undefined;
   const by = read("parent_thread_id");
   // Newer versions name the job in the path, such as /root/check_tests, and may hide the message itself.

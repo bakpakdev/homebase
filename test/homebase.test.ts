@@ -63,6 +63,8 @@ test("subagents: found next to a Claude thread or as a Codex thread of their own
   ]));
   await spawned(middle!, top!, "check_tests");
   await spawned(low!, middle!, "read_docs");
+  const own = "44444444-0000-4000-8000-000000000000";
+  await fs.writeFile(path.join(codex, `rollout-2026-12-26T00-00-00-${own}.jsonl`), lines([{ type: "session_meta", payload: { id: own, cwd: home, parent_thread_id: top, source: { subagent: { other: "guardian" } } } }]));
   const found = await readSubagents(await findAll());
   const by = Object.fromEntries(found.map((item) => [item.id, item]));
   assert.deepEqual(Object.keys(by).sort(), [middle, low, "a1"].sort());
@@ -80,6 +82,17 @@ test("subagents: one that went quiet has stopped, but a long step gets more time
   assert.equal(stateOf({ end: "answered", busy: false, lastAt: ago(30) }, now), "done");
   assert.equal(summarize("claude", [{ type: "user", uuid: "u", message: { content: "Warmup" } }], {}, now), null);
   assert.equal(summarize("codex", [{ type: "event_msg", payload: { type: "turn_aborted" } }], {}, now)?.end, "failed");
+});
+
+test("a subagent is dressed for its kind, or for the first word of its task that names a job", () => {
+  const job = (kind: string, task: string) => board.jobOf({ kind, task });
+  assert.equal(job("Explore", "Build a list"), "scout");
+  assert.equal(job("code-reviewer", "Look at the new search"), "reviewer");
+  assert.equal(job("default", "Test the upload form"), "tester");
+  assert.equal(job("general-purpose", "Fix the test for the chart"), "builder");
+  assert.equal(job("default", "Audit the login for security holes"), "guard");
+  assert.equal(job("worker", "Something else"), "builder");
+  assert.equal(job("default", "Something else"), "helper");
 });
 
 test("subagents of a thread on both computers show once, and only for threads on screen", () => {

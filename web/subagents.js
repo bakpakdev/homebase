@@ -1,12 +1,15 @@
 // Subagents: what each helper of Claude and Codex was asked, is doing and answered, and how they work.
-import { ago, api, Button, count, Disc, html, Icon, Popup, State, useEffect, useNow, useState } from "/ui.js";
-import { mergeSubagents } from "/board.js";
+import { ago, api, Button, count, html, Popup, State, useEffect, useMemo, useNow, useState } from "/ui.js";
+import { jobOf, mergeSubagents } from "/board.js";
+import { SAY, Stage } from "/stage.js";
+import { Figure, JOBS } from "/figures.js";
 import { PageHead } from "/motion.js";
 import { draft, Row } from "/thread.js";
 import { go, useEvents } from "/app.js";
 
-const KINDS = { "general-purpose": "All-rounder", default: "All-rounder", explorer: "Explorer", Explore: "Explorer", Plan: "Planner", worker: "Worker" };
-const kindOf = ({ kind }) => KINDS[kind] ?? kind.replace(/^.*:/, "").replace(/[-_]+/g, " ").replace(/^./, (letter) => letter.toUpperCase());
+const BUILT_IN = ["general-purpose", "default", "worker", "explorer", "Explore", "Plan", "web-fetch"];
+/** One you made keeps its own name. */
+const nameOf = (item) => (BUILT_IN.includes(item.kind) ? JOBS[jobOf(item)].name : item.kind.replace(/^.*:/, "").replace(/[-_]+/g, " ").replace(/^./, (letter) => letter.toUpperCase()));
 const threadLink = ({ parent }) => `#/thread/${parent.host}/${parent.id}/${parent.provider}`;
 
 function took({ startedAt, lastAt, state }, now) {
@@ -38,60 +41,77 @@ const ASKS = [
 ];
 const start = (text) => { draft(text); go("new"); };
 
-/** You, the thread, and three helpers. The dots show what travels: the job goes down, only the answer comes back. */
-const Picture = () => html`<svg class="tree" viewBox="0 0 320 190" role="img" aria-label="You ask one thread. It sends three helpers, and each one brings back an answer">
-  <g class="wires"><path id="ask" d="M160 34V66" />${[56, 160, 264].map((x) => html`<path key=${x} d=${`M160 98C160 128 ${x} 116 ${x} 146`} />`)}</g>
-  <g class="flow">${[56, 160, 264].map((x, at) => html`<path key=${x} style=${{ "--i": at }} d=${`M160 98C160 128 ${x} 116 ${x} 146`} />`)}</g>
-  ${[["You", 160, 18, 56], ["Claude or Codex", 160, 82, 136], ["Helper", 56, 162, 80], ["Helper", 160, 162, 80], ["Helper", 264, 162, 80]].map(([name, x, y, width], at) => html`
-    <g key=${at} class=${at === 1 ? "main" : ""}><rect x=${x - width / 2} y=${y - 16} width=${width} height="32" rx="16" /><text x=${x} y=${y + 4.5}>${name}</text></g>`)}
-</svg>`;
-
 const Guide = () => html`
   <section class="card guide" style=${{ "--width": 4 }}><header><h2>How subagents work</h2></header>
     <p class="muted">A subagent is a helper that Claude or Codex sends off to do one part of a job</p>
-    <${Picture} />
     <ol>
       <li><b>You ask for something big</b><span>Your thread splits it up and writes a job for each helper</span></li>
       <li><b>The helpers work at the same time</b><span>Each one usually starts fresh. It knows its own job, not your whole chat</span></li>
       <li><b>Only the answers come back</b><span>All the reading and searching stays with the helper, so your thread stays short and clear</span></li>
     </ol>
-    <h3>The kinds</h3>
-    <dl>
-      <dt>Explorer</dt><dd>Looks through files and finds things. It does not change them</dd>
-      <dt>Planner</dt><dd>Works out the steps before anything is built. Claude only</dd>
-      <dt>Worker</dt><dd>Builds and fixes one part. Codex only</dd>
-      <dt>All-rounder</dt><dd>Any other job</dd>
-      <dt>Your own</dt><dd>One you make once for a job you repeat, like checking your writing</dd>
-    </dl>
-    <h3>Good to know</h3>
     <p class="muted">Claude can decide to send helpers by itself. Codex does it when you ask. Each helper uses your plan too, so they are worth it for big jobs and not for small ones</p>
+    <h3>Who is who</h3>
+    <p class="muted">Orange ones are from Claude, blue ones from Codex. Each is dressed for its job</p>
+    <ul class="jobs">${Object.entries(JOBS).filter(([job]) => job !== "boss").map(([job, { name, about }], at) => html`<li key=${job}><${Figure} provider=${at % 2 ? "codex" : "claude"} job=${job} size=${44} /><span><b>${name}</b><small>${about}</small></span></li>`)}</ul>
     <div class="actions left"><${Button} icon="plus" onClick=${() => start("Make me a new Claude subagent that works in all my projects. First ask me what it should be good at.")}>Make your own<//></div>
   </section>`;
 
-function Working({ list, now, onOpen }) {
-  return html`<section class="card"><header><h2>Working now</h2>${list.length > 0 && html`<small>${count(list.length, "helper")}</small>`}</header>
-    ${list.length
-      ? html`<div class="team">${list.map((item, at) => html`<button type="button" class="tile" key=${item.id} style=${{ "--i": at }} onClick=${() => onOpen(item)}>
-          <span class="head"><${Disc} provider=${item.provider} icon="branch" /><${State} state="working" /></span>
-          <span class="foot-line"><strong>${item.task}</strong><small>${item.doing || "Getting started"}</small><small>${kindOf(item)}, ${took(item, now)} so far</small></span></button>`)}</div>`
-      : html`<p class="muted">No helpers are working. Pick one of these to send some, and you will see them here</p>`}
-    <div class="actions left">${ASKS.map(([name, text]) => html`<${Button} key=${name} icon="branch" onClick=${() => start(text)}>${name}<//>`)}</div>
+const Crew = ({ list, onOpen }) => html`<ul class="crew">${list.map((item, at) => html`<li key=${item.id} style=${{ "--i": Math.min(at, 12) }}>
+  <button type="button" class="tile" data-state=${item.state} onClick=${() => onOpen(item)}>
+    <${Figure} provider=${item.provider} job=${jobOf(item)} state=${item.state} />
+    <strong>${nameOf(item)}</strong><span class="task">${item.task}</span><small class="does">${SAY[item.state]}</small></button></li>`)}</ul>`;
+
+const PRETEND = [["claude", "Explore", "Find the slow pages"], ["codex", "worker", "Build the new button"], ["claude", "general-purpose", "Test it on a phone"], ["codex", "default", "Write down what changed"]];
+const STORY = ["You ask your thread for something big", "It gives each helper one job", "They all work at the same time", "Each one brings back its answer", "Your thread puts it together for you"];
+
+/** A made-up round, so you can see how it goes while nobody is working. */
+function usePractice() {
+  const [tick, setTick] = useState(() => (matchMedia("(prefers-reduced-motion: reduce)").matches ? 8 : 0));
+  useEffect(() => {
+    if (tick === 8 && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = setInterval(() => setTick((old) => old + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return useMemo(() => {
+    const at = tick % 20;
+    const round = Math.floor(tick / 20);
+    const items = PRETEND.map(([provider, kind, task], index) => {
+      const ends = 11 + index * 1.5;
+      const item = { id: `practice-${round}-${index}`, provider, kind, task, state: at < 2 ? "ready" : at < ends ? "working" : "done", lastAt: String(at < ends && (at + index) % 3 === 0 ? at : at < ends ? at - ((at + index) % 3) : "end") };
+      return { ...item, name: nameOf(item) };
+    });
+    return { items, step: at < 2 ? 0 : at < 5 ? 1 : at < 11 ? 2 : at < 17 ? 3 : 4 };
+  }, [tick]);
+}
+
+function Practice() {
+  const { items, step } = usePractice();
+  return html`<section class="card game"><header><h2>Practice run</h2><small>Nobody is working right now</small></header>
+    <${Stage} label="A made-up example of a thread and four helpers" main=${{ provider: "claude", name: "Your thread", text: "Make my app faster" }} items=${items} />
+    <p class="story" role="img" aria-label=${STORY.join(". ")}>${STORY.map((text, at) => html`<span key=${text} data-on=${at === step}>${text}</span>`)}</p>
+    <div class="actions left"><span class="muted">Try a real one</span>${ASKS.map(([name, text]) => html`<${Button} key=${name} icon="branch" onClick=${() => start(text)}>${name}<//>`)}</div>
   </section>`;
 }
 
-function Finished({ list, now, onOpen }) {
-  const [limit, setLimit] = useState(8);
-  const groups = [...Map.groupBy(list, (item) => item.thread).values()];
-  return html`<section class="card"><header><h2>Finished</h2></header>
-    ${!list.length && html`<p class="empty">The helpers your threads send will be listed here, with what they found</p>`}
-    ${groups.slice(0, limit).map((items) => { const { parent } = items[0]; return html`<div class="crew" key=${parent.id}>
-      <a class="on" href=${threadLink(items[0])}><${Icon} name=${parent.provider === "claude" ? "chat" : "terminal"} /><span>${parent.title}</span><small>${parent.project.name}</small></a>
-      <ul class="rows">${items.map((item) => html`<li key=${item.id}><button type="button" class="row tall" onClick=${() => onOpen(item)}>
-        <${Disc} provider=${item.provider} icon="branch" size=${28} />
-        <span class="title"><strong>${item.task}</strong>${item.answer && html`<small>${item.answer.replace(/[#*`>|_]+/g, "").replace(/\s+/g, " ").trim()}</small>`}</span>
-        ${item.state === "failed" && html`<${State} state="failed" />`}
-        <small class="where">${kindOf(item)}, ${took(item, now)}</small><small class="when">${ago(item.lastAt, now)}</small></button></li>`)}</ul></div>`; })}
-    ${groups.length > limit && html`<div class="actions"><${Button} onClick=${() => setLimit(limit + 20)}>Show more<//></div>`}
+/** One room for each thread with helpers at work. Those who just finished stay a moment, to bring their answer. */
+function Rooms({ app, all, onOpen }) {
+  const crews = [...Map.groupBy(all, (item) => item.thread).values()].filter((items) => items.some((item) => item.state === "working"));
+  if (!crews.length) return html`<${Practice} />`;
+  return crews.map((items) => {
+    const { parent } = items[0];
+    const here = items.filter((item) => item.state === "working" || Date.now() - Date.parse(item.lastAt) < 5 * 60_000)
+      .toSorted((a, b) => a.startedAt.localeCompare(b.startedAt)).slice(0, 12).map((item) => ({ ...item, name: nameOf(item) }));
+    return html`<section class="card game" key=${parent.id}><header><h2>Working now</h2><small>${parent.project.name}</small></header>
+      <${Stage} label=${`${parent.title} and its helpers`} items=${here} onOpen=${onOpen} onMain=${() => go("thread", parent.host, parent.id, parent.provider)}
+        main=${{ provider: parent.provider, name: parent.provider === "claude" ? "Claude" : "Codex", text: parent.title }} /></section>`;
+  });
+}
+
+function Resting({ list, onOpen }) {
+  const [limit, setLimit] = useState(12);
+  return html`<section class="card"><header><h2>Not working</h2></header>
+    ${list.length ? html`<${Crew} list=${list.slice(0, limit)} onOpen=${onOpen} />` : html`<p class="empty">Helpers rest here when their job is over. Click one to see what it found</p>`}
+    ${list.length > limit && html`<div class="actions"><${Button} onClick=${() => setLimit(limit + 24)}>Show more<//></div>`}
   </section>`;
 }
 
@@ -107,9 +127,9 @@ function Details({ app, item, now, onClose }) {
   const last = items?.at(-1);
   const answer = item.state !== "working" && last?.kind === "text" ? last : null;
   const steps = items?.filter((row) => row !== asked && row !== answer) ?? [];
-  return html`<${Popup} title=${`${kindOf(item)} from ${item.provider === "claude" ? "Claude" : "Codex"}`} wide onClose=${onClose}>
+  return html`<${Popup} title=${`${nameOf(item)} from ${item.provider === "claude" ? "Claude" : "Codex"}`} wide onClose=${onClose}>
     <div class="helper">
-      <div class="who"><${Disc} provider=${item.provider} icon="branch" size=${40} /><span><strong>${item.task}</strong><small>${took(item, now)}${item.state === "working" ? " so far" : `, ${ago(item.lastAt, now) === "now" ? "just now" : `${ago(item.lastAt, now)} ago`}`}</small></span><${State} state=${item.state} /></div>
+      <div class="who"><${Figure} provider=${item.provider} job=${jobOf(item)} state=${item.state} size=${64} /><span><strong>${item.task}</strong><small>${took(item, now)}${item.state === "working" ? " so far" : `, ${ago(item.lastAt, now) === "now" ? "just now" : `${ago(item.lastAt, now)} ago`}`}</small></span><${State} state=${item.state} /></div>
       ${problem && html`<p class="problem">${problem}</p>`}
       ${!items && !problem && html`<p class="muted">Opening</p>`}
       ${asked && html`<section><h3>What it was asked</h3><p class="asked">${asked.text}</p></section>`}
@@ -127,11 +147,10 @@ export function SubagentsView({ app }) {
   const now = useNow();
   const [open, setOpen] = useState(null);
   const shown = open && (all?.find((item) => item.id === open.id) ?? open);
-  const show = (item) => setOpen(item);
   return html`<main class="page"><${PageHead} app=${app} title="Subagents"><${Button} primary icon="plus" onClick=${() => start("Use subagents to ")}>Send helpers<//><//>
+    ${all && html`<${Rooms} app=${app} all=${all} onOpen=${setOpen} />`}
     <div class="grid"><div class="stack helpers">
-      ${all && html`<${Working} list=${all.filter((item) => item.state === "working")} now=${now} onOpen=${show} />
-        <${Finished} list=${all.filter((item) => item.state !== "working")} now=${now} onOpen=${show} />`}</div>
+      ${all && html`<${Resting} list=${all.filter((item) => item.state !== "working")} onOpen=${setOpen} />`}</div>
       <${Guide} /></div>
     ${shown && html`<${Details} app=${app} item=${shown} now=${now} onClose=${() => setOpen(null)} />`}
   </main>`;

@@ -1,10 +1,10 @@
 // Small shared pieces: icons, buttons, popups, messages, and how to talk to the server.
 import { h, render } from "/lib/preact";
-import { useEffect, useRef, useState } from "/lib/hooks";
+import { useEffect, useMemo, useRef, useState } from "/lib/hooks";
 import htm from "/lib/htm";
 
 export const html = htm.bind(h);
-export { render, useEffect, useRef, useState };
+export { render, useEffect, useMemo, useRef, useState };
 /** Set only inside the desktop window. A phone or a browser does not have it. */
 export const desktop = window.homebase ?? null;
 

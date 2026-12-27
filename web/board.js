@@ -58,6 +58,25 @@ export function mergeSubagents(lists, threads) {
   return [...byId.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
 }
 
+const JOB_WORDS = {
+  guard: /secur|vulnerab|permission|secrets?\b|privacy/i,
+  tester: /\btest|\bqa\b|verif|reproduc|\btry\b/i,
+  reviewer: /review|audit|\bcheck|critique|proofread|\bjudge/i,
+  builder: /\bfix|\bbuild|implement|\badd\b|create|refactor|\bupdate|migrat|repair|\bchange|remove|install|\bcode\b(?!.?review)|worker|\bmake\b|\bset up/i,
+  designer: /design|\bui\b|\bux\b|\bstyl|\bcss\b|layout|\bicons?\b|\blogo|animat/i,
+  writer: /\bwrit|\bdocs?\b|document|readme|\bdraft|translat|caption|\bcopy\b/i,
+  analyst: /\bdata|\bsql\b|metric|analy[sz]|revenue|\bnumbers?\b|\bchart|statistic/i,
+  surfer: /\bweb\b|web-|fetch|brows|online|website/i,
+  planner: /\bplan|architect|roadmap|strateg|outline/i,
+  scout: /\bfind|search|\blook|explor|research|\bread|inspect|investigat|compar|locate|\bmap\b|\bscan|gather|\bdebug/i,
+};
+/** What a subagent is for, from its kind, or else from the first word in its task that says so. */
+export function jobOf({ kind, task }) {
+  // A security check is that first of all, whatever else the words say.
+  const first = (text) => JOB_WORDS.guard.test(text) ? "guard" : Object.entries(JOB_WORDS).map(([job, words]) => [job, text.search(words)]).filter(([, at]) => at >= 0).sort((a, b) => a[1] - b[1])[0]?.[0];
+  return (["general-purpose", "default", "worker"].includes(kind) ? null : first(kind)) ?? first(task) ?? (kind === "worker" ? "builder" : "helper");
+}
+
 /** The same calendar arrives from every computer, so events are kept once. */
 export function mergeEvents(hosts) {
   const events = new Map();
