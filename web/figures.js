@@ -83,17 +83,22 @@ export const JOBS = {
   helper: { name: "Helper", about: "Any other job", hat: "leaf" },
 };
 
-const pixels = ([left, top, rows], colors) => rows.flatMap((row, y) => [...row.matchAll(/([a-z])\1*/g)].map((run) =>
+const pixels = ([left, top, rows], colors, only = "") => rows.flatMap((row, y) => [...row.matchAll(/([a-z])\1*/g)].filter((run) => !only || only.includes(run[1])).map((run) =>
   html`<rect x=${left + run.index} y=${top + y} width=${run[0].length} height="1" fill=${colors[run[1]]} />`));
+const plain = (list, colors) => list.map(([x, y, color, width, height]) => html`<rect x=${x} y=${y} width=${width} height=${height} fill=${colors[color]} />`);
 
-/** `state` working moves, and anything else has its eyes shut. */
+/** With `state` it rests with its eyes shut unless it is working. In the office the way it stands decides that (`data-pose`, in style.css). */
 export function Figure({ provider, job, state = "working", size = 88 }) {
-  const { colors, at, rows, eyes, drop = 0 } = BODIES[provider] ?? BODIES.claude;
+  const { colors, at: [left, top], rows, eyes, drop = 0 } = BODIES[provider] ?? BODIES.claude;
   const { hat, hand } = JOBS[job] ?? JOBS.helper;
   const all = { ...COLORS, ...colors };
+  // The last two rows are the legs. The face lies on top, so it can be left out when it looks away.
+  const body = rows.slice(0, -2).map((row) => row.replace(/[kp]/g, "a"));
+  const legs = rows.slice(-2);
   return html`<svg class="figure" data-state=${state} width=${size} height=${size * 0.9} viewBox="0 0 20 18" shape-rendering="crispEdges" aria-hidden="true">
-    <g class="self">${pixels([...at, rows], all)}
-      <g class="eyes">${eyes[state === "working" ? "open" : "shut"].map(([x, y, color, width, height]) => html`<rect x=${x} y=${y} width=${width} height=${height} fill=${all[color]} />`)}</g>
+    <g class="legs"><g>${pixels([left, top + body.length, legs.map((row) => row.slice(0, 6))], all)}</g><g>${pixels([left + 6, top + body.length, legs.map((row) => row.slice(6))], all)}</g></g>
+    <g class="self">${pixels([left, top, body], all)}
+      <g class="face">${pixels([left, top, rows.slice(0, -2)], all, "kp")}<g class="eyes">${plain(eyes.open, all)}</g><g class="shut">${plain(eyes.shut, all)}</g></g>
       ${hat && pixels([HATS[hat][0], HATS[hat][1] + (hat === "band" ? 0 : drop), HATS[hat][2]], all)}
       ${hand && html`<g class="hand">${pixels(HANDS[hand], all)}</g>`}</g></svg>`;
 }

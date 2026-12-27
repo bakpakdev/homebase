@@ -1,7 +1,7 @@
 // Subagents: what each helper of Claude and Codex was asked, is doing and answered, and how they work.
 import { ago, api, Button, count, html, Popup, State, useEffect, useMemo, useNow, useState } from "/ui.js";
 import { jobOf, mergeSubagents } from "/board.js";
-import { SAY, Stage } from "/stage.js";
+import { Office, SAY } from "/office.js";
 import { Figure, JOBS } from "/figures.js";
 import { PageHead } from "/motion.js";
 import { draft, Row } from "/thread.js";
@@ -74,10 +74,9 @@ function usePractice() {
   }, []);
   return useMemo(() => {
     const at = tick % 20;
-    const round = Math.floor(tick / 20);
     const items = PRETEND.map(([provider, kind, task], index) => {
       const ends = 11 + index * 1.5;
-      const item = { id: `practice-${round}-${index}`, provider, kind, task, state: at < 2 ? "ready" : at < ends ? "working" : "done", lastAt: String(at < ends && (at + index) % 3 === 0 ? at : at < ends ? at - ((at + index) % 3) : "end") };
+      const item = { id: `practice-${index}`, boss: "practice", provider, kind, task, state: at < 2 ? "ready" : at < ends ? "working" : "done", lastAt: String(at < ends && (at + index) % 3 === 0 ? at : at < ends ? at - ((at + index) % 3) : "end") };
       return { ...item, name: nameOf(item) };
     });
     return { items, step: at < 2 ? 0 : at < 5 ? 1 : at < 11 ? 2 : at < 17 ? 3 : 4 };
@@ -86,25 +85,31 @@ function usePractice() {
 
 function Practice() {
   const { items, step } = usePractice();
-  return html`<section class="card game"><header><h2>Practice run</h2><small>Nobody is working right now</small></header>
-    <${Stage} label="A made-up example of a thread and four helpers" main=${{ provider: "claude", name: "Your thread", text: "Make my app faster" }} items=${items} />
-    <p class="story" role="img" aria-label=${STORY.join(". ")}>${STORY.map((text, at) => html`<span key=${text} data-on=${at === step}>${text}</span>`)}</p>
-    <div class="actions left"><span class="muted">Try a real one</span>${ASKS.map(([name, text]) => html`<${Button} key=${name} icon="branch" onClick=${() => start(text)}>${name}<//>`)}</div>
-  </section>`;
+  return html`<${Office} bosses=${[{ id: "practice", provider: "claude", name: "Your thread", text: "Make my app faster" }]} people=${items} />
+    <p class="story" role="img" aria-label=${STORY.join(". ")}>${STORY.map((text, at) => html`<span key=${text} data-on=${at === step}>${text}</span>`)}</p>`;
 }
 
-/** One room for each thread with helpers at work. Those who just finished stay a moment, to bring their answer. */
-function Rooms({ app, all, onOpen }) {
-  const crews = [...Map.groupBy(all, (item) => item.thread).values()].filter((items) => items.some((item) => item.state === "working"));
-  if (!crews.length) return html`<${Practice} />`;
-  return crews.map((items) => {
-    const { parent } = items[0];
-    const here = items.filter((item) => item.state === "working" || Date.now() - Date.parse(item.lastAt) < 5 * 60_000)
-      .toSorted((a, b) => a.startedAt.localeCompare(b.startedAt)).slice(0, 12).map((item) => ({ ...item, name: nameOf(item) }));
-    return html`<section class="card game" key=${parent.id}><header><h2>Working now</h2><small>${parent.project.name}</small></header>
-      <${Stage} label=${`${parent.title} and its helpers`} items=${here} onOpen=${onOpen} onMain=${() => go("thread", parent.host, parent.id, parent.provider)}
-        main=${{ provider: parent.provider, name: parent.provider === "claude" ? "Claude" : "Codex", text: parent.title }} /></section>`;
-  });
+/** Everyone in one office: the threads with helpers at work, their helpers, and the latest ones that are on a break. */
+function Everyone({ all, onOpen }) {
+  const working = all.filter((item) => item.state === "working").slice(0, 18);
+  const parents = [...new Map(working.map((item) => [item.thread, item.parent])).values()];
+  const resting = all.filter((item) => item.state !== "working").slice(0, innerWidth < 760 ? 4 : 8);
+  const people = useMemo(() => [...working, ...resting].map((item) => ({ ...item, name: nameOf(item), boss: item.thread })), [all]);
+  return html`<${Office} people=${people} onOpen=${onOpen} bosses=${parents.map((parent) => ({
+    id: parent.id, provider: parent.provider, name: parent.provider === "claude" ? "Claude" : "Codex", text: parent.title, open: () => go("thread", parent.host, parent.id, parent.provider),
+  }))} />`;
+}
+
+function OfficeCard({ all, onOpen }) {
+  const [wanted, setWanted] = useState(false);
+  const busy = all.filter((item) => item.state === "working").length;
+  const practice = !busy && (wanted || !all.length);
+  return html`<section class="card game"><header><h2>${practice ? "Practice run" : "The office"}</h2>
+      <small>${busy ? `${busy} working` : practice ? "Made up, to show how it goes" : "Everyone is on a break"}</small>
+      ${!busy && all.length > 0 && html`<${Button} onClick=${() => setWanted(!wanted)}>${practice ? "Back to your helpers" : "Watch a practice run"}<//>`}</header>
+    ${practice ? html`<${Practice} />` : html`<${Everyone} all=${all} onOpen=${onOpen} />`}
+    ${!busy && html`<div class="actions left"><span class="muted">Give them something to do</span>${ASKS.map(([name, text]) => html`<${Button} key=${name} icon="branch" onClick=${() => start(text)}>${name}<//>`)}</div>`}
+  </section>`;
 }
 
 function Resting({ list, onOpen }) {
@@ -148,7 +153,7 @@ export function SubagentsView({ app }) {
   const [open, setOpen] = useState(null);
   const shown = open && (all?.find((item) => item.id === open.id) ?? open);
   return html`<main class="page"><${PageHead} app=${app} title="Subagents"><${Button} primary icon="plus" onClick=${() => start("Use subagents to ")}>Send helpers<//><//>
-    ${all && html`<${Rooms} app=${app} all=${all} onOpen=${setOpen} />`}
+    ${all && html`<${OfficeCard} all=${all} onOpen=${setOpen} />`}
     <div class="grid"><div class="stack helpers">
       ${all && html`<${Resting} list=${all.filter((item) => item.state !== "working")} onOpen=${setOpen} />`}</div>
       <${Guide} /></div>
