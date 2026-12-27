@@ -250,7 +250,8 @@ async function follow(run: Run, turn: Query, inbox: Inbox, errors: () => string)
           putItem(run, item);
         }
       } else if (message.type === "result") {
-        inbox.open -= 1;
+        // A message sent while Claude works can join that turn, and then both get one answer. So Claude says how many still wait.
+        inbox.open = message.queued_turn_count ?? inbox.open - 1;
         if (message.is_error && message.subtype !== "success") {
           failed = true;
           note(run, message.errors?.join("\n") || "Claude stopped with a problem");

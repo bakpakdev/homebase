@@ -64,7 +64,7 @@ export function mergeSubagents(lists, threads, projects) {
     const id = `${one.provider} ${one.name}`;
     homes.set(id, (homes.get(id) ?? new Set()).add(one.project));
   }
-  const known = new Map(threads.map((thread) => [thread.project.key, thread.project]));
+  const known = new Set(threads.map((thread) => thread.project.key));
   const madeIn = (item) => {
     const keys = homes.get(`${item.provider} ${item.kind}`);
     return keys?.has(item.parent.project.key) ? item.parent.project.key : keys?.size === 1 ? [...keys][0] : undefined;
@@ -72,8 +72,9 @@ export function mergeSubagents(lists, threads, projects) {
   // The others of the same thread go along when nothing says where they belong.
   const together = new Map();
   for (const item of all) { const key = madeIn(item); if (key) together.set(item.thread, key); }
-  return all.map((item) => ({ ...item, project: known.get(madeIn(item) ?? item.project ?? together.get(item.thread)) ?? item.parent.project }))
-    .filter((item) => projects.some((project) => project.key === item.project.key))
+  const home = (item) => [madeIn(item), item.project, together.get(item.thread)].find((key) => known.has(key)) ?? item.parent.project.key;
+  return all.map((item) => ({ ...item, project: projects.find((project) => project.key === home(item)) }))
+    .filter((item) => item.project)
     .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
 }
 
