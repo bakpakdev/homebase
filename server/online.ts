@@ -9,8 +9,8 @@ import type { OnlineHelper, Project } from "./types.ts";
 
 /** The plugin in `online/` writes to this branch when a helper in an online thread starts or finishes. */
 const BRANCH = "homebase-helpers";
-/** A thread that is cut off never says that its helper finished. */
-const LOST_MS = 60 * 60_000;
+/** A helper that works says so every 3 minutes. One step can take longer, but a thread that is cut off says nothing more. */
+const LOST_MS = 12 * 60_000;
 const COPY = path.join(DATA, "online.git");
 const execute = promisify(execFile);
 

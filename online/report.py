@@ -8,6 +8,8 @@ import glob, hashlib, json, os, re, subprocess, sys, tempfile, time
 
 BRANCH = "homebase-helpers"
 KEEP = 24 * 3600
+# A helper that works says so again after this many seconds. Homebase takes one that went quiet for gone.
+BEAT = 180
 
 
 def git(repo, *args, env=None, text=None):
@@ -31,7 +33,8 @@ def repositories(cwd, kind):
     return sorted(filter(allowed, found), key=lambda repo: (not os.path.exists(f"{repo}/.claude/agents/{kind}.md"), repo != cwd, repo))
 
 
-def report(repo, name, entry):
+def report(repo, changes):
+    """Writes what changed about these helpers, next to what is there already."""
     now = time.time()
     try:
         git(repo, "fetch", "--quiet", "--depth=1", "origin", f"refs/heads/{BRANCH}")
@@ -48,22 +51,64 @@ def report(repo, name, entry):
                 entries[line] = old
         except (ValueError, KeyError, TypeError):
             pass
-    entries[name] = {**entries.get(name, {"started": int(now)}), **entry, "at": int(now)}
+    for name, entry in changes.items():
+        entries[name] = {**entries.get(name, {"started": int(now)}), **entry, "at": int(now)}
     tree = "".join(f"100644 blob {git(repo, 'hash-object', '-w', '--stdin', text=json.dumps(value))}\t{key}\n" for key, value in sorted(entries.items()))
     who = {f"GIT_{role}_{part}": value for role in ("AUTHOR", "COMMITTER") for part, value in (("NAME", "Homebase"), ("EMAIL", "homebase@localhost"))}
     commit = git(repo, "commit-tree", git(repo, "mktree", text=tree), *(["-p", parent] if parent else []), "-m", "Helpers [skip ci]", env=who)
     git(repo, "push", "--quiet", "origin", f"{commit}:refs/heads/{BRANCH}")
 
 
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:20]
+
+
+def note(folder, agent, value):
+    """What this thread's own computer remembers, so that a helper that is stopped can be reported too."""
+    path = os.path.join(folder, digest(agent))
+    with open(f"{path}.{os.getpid()}", "w", encoding="utf8") as file:
+        json.dump(value, file)
+    os.replace(f"{path}.{os.getpid()}", path)
+
+
+def notes(folder):
+    for name in os.listdir(folder):
+        if "." not in name:
+            with open(os.path.join(folder, name), encoding="utf8") as file:
+                yield json.load(file)
+
+
 def main():
     data = json.load(sys.stdin)
-    kind = re.sub(r"[^\w:. -]", "", data.get("agent_type") or "general-purpose")[:80]
-    name = hashlib.sha256(f"{data['session_id']}/{data['agent_id']}".encode()).hexdigest()[:20] + ".json"
-    entry = {"kind": kind, "state": "working" if data["hook_event_name"] == "SubagentStart" else "done"}
-    for repo in repositories(data.get("cwd") or os.getcwd(), kind)[:1]:
+    event, agent = data["hook_event_name"], data.get("agent_id")
+    folder = os.path.join(tempfile.gettempdir(), f"homebase-helpers-{digest(data['session_id'])}")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    known = {one["agent"]: one for one in notes(folder)}
+    if event in ("Stop", "Interrupt"):
+        # A stopped helper never says so itself. The ones that go on in the background are named here, or report again.
+        busy = {task.get("id") for task in data.get("background_tasks") or []}
+        ended = [one for one in known.values() if one["state"] == "working" and one["agent"] not in busy]
+        state = "done"
+    elif not agent:
+        return
+    else:
+        state = "done" if event == "SubagentStop" else "working"
+        kind = re.sub(r"[^\w:. -]", "", data.get("agent_type") or "general-purpose")[:80]
+        before = known.get(agent)
+        # Its last step can be reported just after it was stopped, so a finished one has to be quiet for a moment first.
+        if event == "PostToolUse" and before and time.time() - before["sent"] < (BEAT if before["state"] == "working" else 20):
+            return
+        ended = [{"agent": agent, "kind": kind}]
+    if not ended:
+        return
+    for one in ended:
+        note(folder, one["agent"], {**one, "state": state, "sent": time.time()})
+    mine = {one["agent"] for one in ended}
+    for repo in repositories(data.get("cwd") or os.getcwd(), ended[0]["kind"])[:1]:
         for attempt in range(5):
             try:
-                return report(repo, name, entry)
+                # Read each time: when a helper is done before its start was sent, only the last word counts.
+                return report(repo, {digest(f"{data['session_id']}/{one['agent']}") + ".json": {"kind": one["kind"], "state": one["state"]} for one in notes(folder) if one["agent"] in mine})
             except RuntimeError as problem:  # Another helper was faster, so read again.
                 print(problem, file=sys.stderr)
                 time.sleep(attempt + 0.3)

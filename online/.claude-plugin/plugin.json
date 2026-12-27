@@ -1,5 +1,5 @@
 {
   "name": "homebase-online-helpers",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Lets Homebase show the subagents that work in your online Claude threads. Sends only their name and whether they started or finished, to a branch of the repository they work in."
 }
