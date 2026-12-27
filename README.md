@@ -7,7 +7,8 @@ One place for Claude and Codex on all your computers. Your threads, projects, fi
 ## What it does
 
 - **Tabs and sections**: every thread, project and page opens in a tab. Make sections in the sidebar for the things you work on. Pressing one changes the whole dashboard: its own color, cards, threads, projects, events, earnings and tabs. Home itself has no tabs.
-- **Threads**: shows the Claude and Codex threads saved on your computers and carries them on, with the same history the desktop apps use. Allow or deny what they want to do, and see when subagents are working.
+- **Threads**: shows the Claude and Codex threads saved on your computers and carries them on, with the same history the desktop apps use. Allow or deny what they want to do.
+- **Subagents**: a page with every helper your threads sent, what each one was asked, is doing now and answered, and a short guide to how they work.
 - **Claude and Codex**: the real pages of both, inside the same window.
 - **Split**: in a section, up to six screens next to each other, each with any page or thread.
 - **Calendar**: your Google Calendar by week or month, read only. Press an event for its meeting link, guests, place, files and notes.

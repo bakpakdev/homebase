@@ -23,6 +23,23 @@ export interface Thread {
   subagents: { total: number; active: number };
 }
 
+/** A helper that a thread sent off to do one part of the work. */
+export interface Subagent {
+  provider: Provider;
+  id: string;
+  /** The thread it works for. */
+  thread: string;
+  /** What kind of helper it is, such as Explore or worker. */
+  kind: string;
+  task: string;
+  state: "working" | "done" | "failed";
+  startedAt: string;
+  lastAt: string;
+  /** The last thing it did. */
+  doing: string;
+  answer: string;
+}
+
 /** Something Claude or Codex waits for a person to answer. */
 export interface Request {
   id: string;

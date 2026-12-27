@@ -263,17 +263,21 @@ export async function sendCodex(options: SendOptions): Promise<string> {
   return id;
 }
 
-/** Rows from a saved thread's own lines: messages, and each tool call joined with its answer. */
 export function readLines(lines: string[]): Item[] {
+  return readRecords(lines.flatMap((line) => {
+    try {
+      return [JSON.parse(line) as Json];
+    } catch {
+      return []; // A cut or half-written line.
+    }
+  }));
+}
+
+/** Rows from a saved thread's own lines: messages, and each tool call joined with its answer. */
+export function readRecords(records: Json[]): Item[] {
   const items: Item[] = [];
   const add = (item: Omit<Item, "id">, id = `line:${items.length}`) => items.push({ id, ...item });
-  for (const line of lines) {
-    let record: Json;
-    try {
-      record = JSON.parse(line);
-    } catch {
-      continue; // A cut or half-written line.
-    }
+  for (const record of records) {
     const payload: Json = record.payload ?? {};
     if (record.type === "compacted") add({ kind: "note", text: "Codex shortened the earlier part of this thread" });
     if (record.type !== "response_item") continue;

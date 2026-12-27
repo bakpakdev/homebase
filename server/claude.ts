@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
-import { getSessionMessages, query, type Query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionMessages, getSubagentMessages, query, type Query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ask, emit, finish, note, putItem, runs, setState, addText, type Run } from "./live.ts";
 import type { Meter } from "./codex.ts";
 import { FILES } from "./files.ts";
@@ -77,18 +77,23 @@ function readMessage(type: string, message: Block, uuid: string, items: Item[]):
   return changed;
 }
 
-export async function claudeHistory(id: string): Promise<Item[]> {
+/** Rows from saved messages. A tool that never got an answer stays "running". */
+export function claudeRows(entries: { type: string; uuid: string; message: unknown }[]): Item[] {
   const items: Item[] = [];
-  for (const entry of await getSessionMessages(id)) {
-    if (entry.parent_tool_use_id) continue;
+  for (const entry of entries) {
     for (const item of readMessage(entry.type, entry.message as Block, entry.uuid, items)) {
       const at = items.findIndex((old) => old.id === item.id);
       if (at < 0) items.push(item);
       else items[at] = item;
     }
   }
+  return items;
+}
+
+export async function claudeHistory(id: string, subagent?: string): Promise<Item[]> {
+  const entries = subagent ? await getSubagentMessages(id, subagent) : (await getSessionMessages(id)).filter((entry) => !entry.parent_tool_use_id);
   // A tool with no saved answer was cut off; it is not still running.
-  return items.map((item) => (item.status === "running" ? { ...item, status: "done" as const } : item));
+  return claudeRows(entries).map((item) => (item.status === "running" ? { ...item, status: "done" as const } : item));
 }
 
 /** Messages for a running turn. Claude reads from it until it is closed. */

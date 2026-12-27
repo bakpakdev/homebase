@@ -18,6 +18,7 @@ const { originOf, projectOf, remoteKey } = await import("../server/projects.ts")
 const { isTailscale, peerUrl } = await import("../server/peers.ts");
 const { freePath, safeName } = await import("../server/files.ts");
 const { eventDetails, eventsBetween } = await import("../server/calendar.ts");
+const { readSubagents, stateOf, summarize } = await import("../server/subagents.ts");
 const { justReads } = await import("../server/claude.ts");
 const { cleanMail } = await import("../server/mail.ts");
 const { fetchProceeds } = await import("../server/superwall.ts");
@@ -37,6 +38,54 @@ test("titles come from what was typed, not from wrapped context", () => {
     { type: "response_item", payload: { type: "message", role: "user", content: [{ text: "Add tests" }] } },
   ]);
   assert.equal(codex?.title, "Add tests");
+});
+
+test("subagents: found next to a Claude thread or as a Codex thread of their own, with their job and answer", async () => {
+  const fs = await import("node:fs/promises");
+  const { findAll } = await import("../server/threads.ts");
+  const [top, middle, low] = ["1", "2", "3"].map((n) => `${n.repeat(8)}-0000-4000-8000-000000000000`);
+  const at = new Date().toISOString();
+  const lines = (rows: object[]) => rows.map((row) => JSON.stringify({ timestamp: at, ...row })).join("\n");
+  const project = path.join(home, "claude", "projects", "p");
+  const helpers = path.join(project, top!, "subagents");
+  const codex = path.join(home, "codex", "sessions", "2026", "12", "26");
+  await fs.mkdir(helpers, { recursive: true });
+  await fs.mkdir(codex, { recursive: true });
+  const asked = { type: "user", uuid: "u", message: { content: "Find every slow query" } };
+  await fs.writeFile(path.join(project, `${top}.jsonl`), lines([{ ...asked, cwd: home }]));
+  await fs.writeFile(path.join(helpers, "agent-a1.jsonl"), lines([asked, { type: "assistant", uuid: "v", message: { content: [{ type: "text", text: "Two are slow" }] } }]));
+  await fs.writeFile(path.join(helpers, "agent-a1.meta.json"), JSON.stringify({ agentType: "Explore", description: "Slow queries", finished: true }));
+  await fs.writeFile(path.join(helpers, "agent-acompact-1.jsonl"), lines([asked]));
+  const spawned = (id: string, by: string, job: string) => fs.writeFile(path.join(codex, `rollout-2026-12-26T00-00-00-${id}.jsonl`), lines([
+    { type: "session_meta", payload: { id, cwd: home, source: { subagent: { thread_spawn: { parent_thread_id: by, agent_path: `/root/${job}`, agent_role: "worker" } } } } },
+    { type: "session_meta", payload: { id: by, cwd: "/other", source: "cli" } },
+    { type: "event_msg", payload: { type: "task_started" } },
+  ]));
+  await spawned(middle!, top!, "check_tests");
+  await spawned(low!, middle!, "read_docs");
+  const found = await readSubagents(await findAll());
+  const by = Object.fromEntries(found.map((item) => [item.id, item]));
+  assert.deepEqual(Object.keys(by).sort(), [middle, low, "a1"].sort());
+  assert.deepEqual([by.a1!.kind, by.a1!.task, by.a1!.state, by.a1!.answer], ["Explore", "Slow queries", "done", "Two are slow"]);
+  assert.deepEqual([by[middle!]!.task, by[middle!]!.kind, by[middle!]!.state], ["Check tests", "worker", "working"]);
+  assert.equal(by[low!]!.thread, top, "a helper of a helper belongs to the thread you see");
+});
+
+test("subagents: one that went quiet has stopped, but a long step gets more time", () => {
+  const now = Date.parse("2026-12-26T12:00:00Z");
+  const ago = (seconds: number) => new Date(now - seconds * 1000).toISOString();
+  assert.equal(stateOf({ end: null, busy: false, lastAt: ago(30) }, now), "working");
+  assert.equal(stateOf({ end: null, busy: false, lastAt: ago(90) }, now), "failed");
+  assert.equal(stateOf({ end: null, busy: true, lastAt: ago(90) }, now), "working");
+  assert.equal(stateOf({ end: "answered", busy: false, lastAt: ago(30) }, now), "done");
+  assert.equal(summarize("claude", [{ type: "user", uuid: "u", message: { content: "Warmup" } }], {}, now), null);
+  assert.equal(summarize("codex", [{ type: "event_msg", payload: { type: "turn_aborted" } }], {}, now)?.end, "failed");
+});
+
+test("subagents of a thread on both computers show once, and only for threads on screen", () => {
+  const item = (id: string, thread: string, lastAt: string) => ({ id, thread, lastAt });
+  const list = board.mergeSubagents([{ host: "pc", items: [item("a", "t", "1"), item("b", "gone", "1")] }, { host: "mac", items: [item("a", "t", "2")] }], [{ id: "t", title: "T" }]);
+  assert.deepEqual(list.map((one: any) => [one.id, one.host, one.parent.title]), [["a", "mac", "T"]]);
 });
 
 test("a project has the same key however its Git address is written", () => {

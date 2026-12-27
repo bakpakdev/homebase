@@ -45,6 +45,19 @@ export function groupProjects(threads, changes = {}) {
   );
 }
 
+/** Subagents of the threads on screen, newest first. A copied thread brings copies of its subagents, which count once. */
+export function mergeSubagents(lists, threads) {
+  const byThread = new Map(threads.map((thread) => [thread.id, thread]));
+  const byId = new Map();
+  for (const { host, items } of lists)
+    for (const item of items) {
+      const parent = byThread.get(item.thread);
+      const old = byId.get(item.id);
+      if (parent && (!old || item.lastAt > old.lastAt)) byId.set(item.id, { ...item, host, parent });
+    }
+  return [...byId.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+}
+
 /** The same calendar arrives from every computer, so events are kept once. */
 export function mergeEvents(hosts) {
   const events = new Map();

@@ -2,10 +2,10 @@ import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { projectOf } from "./projects.ts";
-import type { Provider, Thread } from "./types.ts";
+import type { Provider, Subagent, Thread } from "./types.ts";
 
 export const MAX_THREADS = 200;
-const ACTIVE_MS = 60_000;
+export const ACTIVE_MS = 60_000;
 const HEAD_BYTES = 256 * 1024;
 const TAIL_BYTES = 64 * 1024;
 
@@ -13,6 +13,8 @@ interface Parsed {
   title: string;
   cwd: string;
   skip: boolean;
+  /** For a Codex subagent: the thread that sent it, and what is known about it. */
+  sent?: { by: string; kind: string; task: string };
 }
 /** One saved thread's main file. */
 export interface Found {
@@ -22,7 +24,7 @@ export interface Found {
   mtimeMs: number;
   size: number;
 }
-type Rows = Record<string, unknown>[];
+export type Rows = Record<string, unknown>[];
 
 /** Parsed heads keyed by file, so an unchanged thread is never read twice. */
 const cache = new Map<string, { mtimeMs: number; parsed: Parsed | null }>();
@@ -40,7 +42,7 @@ async function describe(provider: Provider, id: string, file: string): Promise<F
 }
 
 /** The first and last part of a transcript, as whole JSON lines. Long threads are never read in full. */
-async function readEnds(found: Found): Promise<Rows> {
+export async function readEnds(found: Found): Promise<Rows> {
   const handle = await open(found.file, "r");
   try {
     const slice = async (start: number, length: number) => {
@@ -103,17 +105,32 @@ export function parseClaude(records: Rows): Parsed | null {
   return cwd && title ? { cwd, title: tidyTitle(title), skip: false } : null;
 }
 
+function sentBy(meta: Record<string, unknown>, source: unknown): Parsed["sent"] {
+  const spawn = ((source as { thread_spawn?: Record<string, unknown> } | null)?.thread_spawn ?? {}) as Record<string, unknown>;
+  const read = (name: string) => [spawn[name], meta[name]].find((value) => typeof value === "string" && value) as string | undefined;
+  const by = read("parent_thread_id");
+  // Newer versions name the job in the path, such as /root/check_tests, and may hide the message itself.
+  const job = read("agent_path")?.split("/").at(-1)?.replace(/[_-]+/g, " ").trim() ?? "";
+  const task = job ? job.charAt(0).toUpperCase() + job.slice(1) : meta.forked_from_id ? (read("agent_nickname") ?? "") : "";
+  return by ? { by, kind: read("agent_role") ?? "default", task } : undefined;
+}
+
 export function parseCodex(records: Rows): Parsed | null {
   let cwd = "";
   let prompt = "";
   let skip = false;
+  let sent: Parsed["sent"];
   for (const record of records) {
     const payload = record.payload as Record<string, unknown> | undefined;
-    if (record.type === "session_meta" && payload) {
+    // A subagent that got its parent's history also has the parent's line, after its own.
+    if (record.type === "session_meta" && payload && !cwd) {
       if (typeof payload.cwd === "string") cwd = payload.cwd;
       // A subagent's own transcript names its parent here, so it is not listed as a thread.
       const source = payload.source;
-      if (source && typeof source === "object" && "subagent" in source) skip = true;
+      if (source && typeof source === "object" && "subagent" in source) {
+        skip = true;
+        sent = sentBy(payload, source.subagent);
+      }
     }
     if (prompt || !payload) continue;
     // Older Codex versions wrote an event for each message, newer ones only the message itself.
@@ -124,7 +141,7 @@ export function parseCodex(records: Rows): Parsed | null {
       if (isTyped(text)) prompt = text;
     }
   }
-  return cwd ? { cwd, title: tidyTitle(prompt) || "Untitled thread", skip } : null;
+  return cwd ? { cwd, title: tidyTitle(prompt) || "Untitled thread", skip, ...(sent && { sent }) } : null;
 }
 
 export async function parsed(found: Found): Promise<Parsed | null> {
@@ -135,13 +152,6 @@ export async function parsed(found: Found): Promise<Parsed | null> {
     .catch(() => null);
   cache.set(found.file, { mtimeMs: found.mtimeMs, parsed: result });
   return result;
-}
-
-async function claudeSubagents(file: string, now: number) {
-  const dir = path.join(file.replace(/\.jsonl$/, ""), "subagents");
-  const names = (await list(dir)).filter((entry) => /^agent-.*\.jsonl$/.test(entry.name));
-  const times = await Promise.all(names.map((entry) => stat(path.join(dir, entry.name)).catch(() => null)));
-  return { total: names.length, active: times.filter((item) => item && now - item.mtimeMs < ACTIVE_MS).length };
 }
 
 async function claudeFiles(): Promise<Found[]> {
@@ -201,9 +211,11 @@ export async function codexNames(): Promise<Map<string, string>> {
  */
 export async function readThreads(
   places: Record<string, { cwd: string; title?: string }>,
+  files: Found[],
+  helpers: Subagent[],
   now = Date.now(),
 ): Promise<Thread[]> {
-  const [files, names] = await Promise.all([findAll(), codexNames()]);
+  const names = await codexNames();
   const seen = new Set<string>();
   const threads = await Promise.all(
     files.slice(0, MAX_THREADS).map(async (found): Promise<Thread | null> => {
@@ -212,8 +224,8 @@ export async function readThreads(
       const place = places[found.id];
       const cwd = place?.cwd ?? info.cwd;
       const { project, exists } = await projectOf(cwd);
-      const subagents =
-        found.provider === "claude" ? await claudeSubagents(found.file, now) : { total: 0, active: 0 };
+      const mine = helpers.filter((helper) => helper.thread === found.id);
+      const subagents = { total: mine.length, active: mine.filter((helper) => helper.state === "working").length };
       const active = now - found.mtimeMs < ACTIVE_MS || subagents.active > 0;
       return {
         provider: found.provider,

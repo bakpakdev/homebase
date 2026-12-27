@@ -21,9 +21,10 @@ import {
 import { fetchProceeds, SuperwallError } from "./superwall.ts";
 import { accessToken, finishSignIn, signedIn, signOut, startSignIn } from "./superwall-account.ts";
 import { accounts, places, readIndex, serveChunk, serveHash, status as syncStatus } from "./sync.ts";
-import { findThread, readThreads } from "./threads.ts";
+import { readSubagents } from "./subagents.ts";
+import { findAll, findThread, readThreads } from "./threads.ts";
 import { findTool } from "./tools.ts";
-import { UserError, type Answer, type CalendarEvent, type Mail, type Mode, type Period, type Proceeds, type Provider, type Sale, type Thread } from "./types.ts";
+import { UserError, type Answer, type CalendarEvent, type Mail, type Mode, type Period, type Proceeds, type Provider, type Sale, type Subagent, type Thread } from "./types.ts";
 
 const PORT = Number(process.env.HOMEBASE_PORT) || 4777;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -159,8 +160,11 @@ async function readTools(): Promise<void> {
   }
 }
 
+let helpers: Subagent[] = [];
 async function threadsNow(): Promise<Thread[]> {
-  const saved = await readThreads(places);
+  const files = await findAll();
+  helpers = await readSubagents(files);
+  const saved = await readThreads(places, files, helpers);
   const byId = new Map(saved.map((thread) => [thread.id, thread]));
   for (const thread of saved)
     // Claude and Codex may still tidy the file for a moment after a turn here ends.
@@ -352,6 +356,12 @@ const api: Record<string, Handler> = {
       items = [...items, ...run.items];
     }
     return { items, state: run?.state ?? "idle", request: run?.requests[0]?.request ?? null };
+  },
+  "GET /api/subagents": async () => ({ items: helpers }),
+  "GET /api/subagent": async (_request, url) => {
+    const helper = helpers.find((item) => item.id === url.searchParams.get("id"));
+    if (!helper) throw new UserError("That subagent is no longer saved here", 404);
+    return { items: await (helper.provider === "claude" ? claudeHistory(helper.thread, helper.id) : codexHistory(helper.id)) };
   },
   "POST /api/send": async (request) => {
     const input = await body<Record<string, any>>(request);
@@ -644,7 +654,7 @@ startPeers();
 let seen = "";
 async function look(): Promise<void> {
   const threads = await threadsNow();
-  const now = JSON.stringify(threads.map((t) => [t.id, t.lastActivityAt, t.state, t.title]));
+  const now = JSON.stringify([threads.map((t) => [t.id, t.lastActivityAt, t.state, t.title]), helpers.map((item) => [item.id, item.state, item.lastAt])]);
   if (now !== seen) emit({ type: "board" });
   seen = now;
 }

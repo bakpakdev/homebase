@@ -8,6 +8,7 @@ import { UpdatesPopup } from "/updates.js";
 import { NewThread, ThreadList, ThreadView } from "/thread.js";
 import { CalendarView } from "/calendar.js";
 import { ProjectView } from "/project.js";
+import { SubagentsView } from "/subagents.js";
 import { FilesView, Shelf } from "/files.js";
 import { SectionList, SectionPopup, Chooser, describe, TabStrip, useTabs } from "/sections.js";
 import { Finder } from "/find.js";
@@ -201,6 +202,7 @@ function Shell({ onSignOut }) {
         <div class="navs">
           ${link("home", "home", "Home", waiting ? html`<b class="badge">${waiting}</b>` : null)}
           ${link("threads", "chat", "Threads")}
+          ${link("subagents", "branch", "Subagents", app.threads.some((thread) => thread.subagents.active) && html`<i class="dot"></i>`)}
           ${link("calendar", "calendar", "Calendar")}
           ${link("proceeds", "chart", "Proceeds")}
           ${link("files", "file", "Files")}
@@ -239,6 +241,7 @@ function Screen({ app, view, place: { name, args } }) {
   if (name === "thread") return html`<${ThreadView} key=${args[1]} app=${app} host=${args[0]} id=${args[1]} provider=${args[2]} thread=${app.allThreads.find((item) => item.id === args[1]) ?? null} />`;
   if (name === "new") return html`<${NewThread} key=${args.join()} app=${app} project=${args[0]} provider=${args[1]} />`;
   if (name === "threads") return html`<${ThreadList} app=${view} />`;
+  if (name === "subagents") return html`<${SubagentsView} app=${view} />`;
   if (name === "calendar") return html`<${CalendarView} app=${view} />`;
   if (name === "proceeds") return html`<${ProceedsView} app=${view} />`;
   if (name === "project") return html`<${ProjectView} key=${args[0]} app=${app} id=${args[0]} />`;

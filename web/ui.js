@@ -49,6 +49,7 @@ const PATHS = {
   pin: "M9 3h6l-1 7 4 4H6l4-4zM12 14v7",
   terminal: "M4 6l6 6-6 6M12 18h8",
   moon: "M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z",
+  branch: "M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 7v10M12 9c0 4-7 2-7 8M12 9c0 4 7 2 7 8M5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
   layers: "M12 3 3 8l9 5 9-5zM3 13l9 5 9-5",
   grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
@@ -89,7 +90,7 @@ export const Mark = ({ provider }) =>
 export const Disc = ({ provider, icon, size = 32 }) => html`
   <span class="disc" data-provider=${provider} style=${{ width: `${size}px`, height: `${size}px` }}><${Icon} name=${icon ?? (provider === "claude" ? "chat" : "terminal")} size=${size / 2} /></span>`;
 
-export const STATES = { working: "Working", needs: "Needs you", failed: "Stopped", idle: "" };
+export const STATES = { working: "Working", needs: "Needs you", failed: "Stopped", done: "Done", idle: "" };
 export const State = ({ state }) =>
   state === "idle" ? null : html`<span class=${`state ${state}`}>${STATES[state]}</span>`;
 

@@ -3,7 +3,7 @@ import { ago, html, Icon, Disc, Popup, State, useEffect, useState } from "/ui.js
 import { go } from "/app.js";
 import { draft } from "/thread.js";
 
-const PAGES = [["Home", "home", "home"], ["Threads", "threads", "chat"], ["Calendar", "calendar", "calendar"], ["Files", "files", "file"], ["Claude", "claude", "arrow"], ["Codex", "codex", "arrow"], ["Proceeds", "proceeds", "chart"]];
+const PAGES = [["Home", "home", "home"], ["Threads", "threads", "chat"], ["Subagents", "subagents", "branch"], ["Calendar", "calendar", "calendar"], ["Files", "files", "file"], ["Claude", "claude", "arrow"], ["Codex", "codex", "arrow"], ["Proceeds", "proceeds", "chart"]];
 export const FIND_KEY = navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K";
 
 export function Finder({ app, onClose }) {

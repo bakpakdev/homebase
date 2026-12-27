@@ -95,8 +95,8 @@ export function useTabs(board) {
   };
 }
 
-const NAMES = { threads: "Threads", calendar: "Calendar", files: "Files", claude: "Claude", codex: "Codex", proceeds: "Proceeds", home: "Home" };
-const ICONS = { threads: "chat", thread: "chat", calendar: "calendar", files: "file", project: "folder", new: "plus", home: "home", section: "layers", proceeds: "chart" };
+const NAMES = { threads: "Threads", subagents: "Subagents", calendar: "Calendar", files: "Files", claude: "Claude", codex: "Codex", proceeds: "Proceeds", home: "Home" };
+const ICONS = { threads: "chat", subagents: "branch", thread: "chat", calendar: "calendar", files: "file", project: "folder", new: "plus", home: "home", section: "layers", proceeds: "chart" };
 
 export function describe(tab, app) {
   if (tab.panes) return { label: tab.panes.map((pane) => describe(pane, app).label).join(", "), icon: "columns" };
@@ -151,7 +151,7 @@ export function Chooser({ app, onPick }) {
   const big = [
     ["#/claude", "Claude", "claude"], ["#/codex", "Codex", "codex"], ["#/new", "New thread", "home", "plus"],
     [root, app.section?.name ?? "Home", "home", app.section ? "layers" : "home"], ["#/calendar", "Calendar", "home", "calendar"], ["#/proceeds", "Proceeds", "home", "chart"],
-    ["#/threads", "Threads", "home", "chat"], ["#/files", "Files", "home", "file"],
+    ["#/threads", "Threads", "home", "chat"], ["#/subagents", "Subagents", "home", "branch"], ["#/files", "Files", "home", "file"],
   ];
   return html`<div class="page chooser"><h2>Pick what goes here</h2>
     <div class="choices">${big.map(([hash, name, provider, icon], at) => html`<button class="tile" key=${hash} style=${{ "--i": at }} onClick=${() => onPick(hash)}>
