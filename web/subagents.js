@@ -33,7 +33,7 @@ export function useSubagents(app) {
   useEvents((event) => { if (event.type === "board") load(); });
   if (!lists) return null;
   const all = mergeSubagents(lists, app.allThreads, app.projects);
-  return { all, ...crewOf(lists, all, app.projects) };
+  return { all, problem: lists.map((list) => list.online?.problem).find(Boolean), ...crewOf(lists, all, app.projects) };
 }
 
 const ASKS = [
@@ -92,15 +92,21 @@ function Practice() {
 }
 
 /** Everyone in one office: the threads with helpers at work, their helpers, and the latest ones that are on a break. */
-function Everyone({ crew, onOpen }) {
+function Everyone({ app, crew, onOpen }) {
   const working = crew.working.slice(0, 18);
   const parents = [...new Map(working.map((item) => [item.thread, item.parent])).values()];
   // The ones you made come first, so a new one is always seen.
   const resting = [...crew.ready.slice(0, 16), ...crew.resting].slice(0, Math.max(innerWidth < 760 ? 4 : 8, Math.min(16, crew.ready.length)));
   const people = [...working, ...resting].map((item) => ({ ...item, id: item.seat, name: nameOf(item), boss: item.thread }));
   return html`<${Office} people=${people} onOpen=${(item) => onOpen(item.open)} bosses=${parents.map((parent) => ({
-    id: parent.id, provider: parent.provider, name: parent.provider === "claude" ? "Claude" : "Codex", text: parent.title, open: () => go("thread", parent.host, parent.id, parent.provider),
+    id: parent.id, provider: parent.provider, name: parent.provider === "claude" ? "Claude" : "Codex", text: parent.title, open: () => (parent.online ? app.pins[0] && app.openPin(app.pins[0]) : go("thread", parent.host, parent.id, parent.provider)),
   }))} />`;
+}
+
+/** The projects here whose online helpers can report, and whether they do. */
+function reports(app) {
+  const keys = app.projects.filter((project) => project.key.startsWith("git:github.com/")).map((project) => project.key);
+  return { keys, on: keys.length > 0 && keys.every((key) => app.settings.online.includes(key)) };
 }
 
 function OfficeCard({ app, crew, onOpen }) {
@@ -109,10 +115,10 @@ function OfficeCard({ app, crew, onOpen }) {
   const some = busy + crew.ready.length + crew.resting.length > 0;
   const practice = !busy && (wanted || !some);
   return html`<section class="card game"><header><h2>${practice ? "Practice run" : "The office"}</h2>
-      <small>${busy ? `${busy} working` : practice ? "Made up, to show how it goes" : app.pins.length ? "Nobody is working on your computers" : "Everyone is on a break"}</small>
+      <small>${busy ? `${busy} working` : practice ? "Made up, to show how it goes" : app.pins.length && !reports(app).on ? "Nobody is working on your computers" : "Everyone is on a break"}</small>
       ${!busy && some && html`<${Button} onClick=${() => setWanted(!wanted)}>${practice ? "Back to your helpers" : "Watch a practice run"}<//>`}</header>
-    ${practice ? html`<${Practice} />` : html`<${Everyone} crew=${crew} onOpen=${onOpen} />`}
-    ${!busy && !practice && app.pins.length > 0 && html`<p class="muted elsewhere"><b>Working in your claude.ai project?</b> Helpers there run online and don't show here. To see them at their desks, pick "Work in a local folder" when you start the job, or start it here in Homebase</p>`}
+    ${practice ? html`<${Practice} />` : html`<${Everyone} app=${app} crew=${crew} onOpen=${onOpen} />`}
+    ${!busy && !practice && app.pins.length > 0 && !reports(app).on && html`<p class="muted elsewhere"><b>Working in your claude.ai project?</b> Helpers there run online and don't show here. To see them at their desks, pick "Work in a local folder" when you start the job, or start it here in Homebase</p>`}
     ${!busy && html`<div class="actions left"><span class="muted">Give them something to do</span>${ASKS.map(([name, text]) => html`<${Button} key=${name} icon="branch" onClick=${() => start(text)}>${name}<//>`)}</div>`}
   </section>`;
 }
@@ -123,11 +129,22 @@ export const MadeCrew = ({ list, onOpen }) => html`<ul class="crew">${list.map((
     <${Figure} provider=${item.provider} job=${jobOf(item)} state="working" />
     <strong>${nameOf(item)}</strong><span class="task">${item.about || "No description yet"}</span><small class="does">${SAY[item.state]}, ${item.project?.name ?? "all projects"}</small></button></li>`)}</ul>`;
 
+const PinRows = ({ app }) => app.pins.length > 0 && html`<ul class="rows">${app.pins.map((pin) => html`<li key=${pin.url}><button class="row" onClick=${() => app.openPin(pin)}><${Icon} name="arrow" /><span class="title">${pin.name}</span><small>Open</small></button></li>`)}</ul>`;
+
 /** A claude.ai project keeps its threads and helpers online, and there is no way to read them from here. */
-const Online = ({ app }) => html`<section class="card"><header><h2>In your claude.ai projects</h2></header>
+const Online = ({ app, problem }) => {
+  const { keys, on } = reports(app);
+  const others = app.settings.online.filter((key) => !keys.includes(key));
+  if (on) return html`<section class="card"><header><h2>In your claude.ai projects</h2></header>
+  <p class="muted">Helpers that work online walk to their desks here too, within half a minute. They only say who they are and when they start and finish. What they write stays in the claude.ai project</p>
+  ${problem && html`<p class="problem">${problem}</p>`}
+  <${PinRows} app=${app} />
+  <div class="actions left"><${Button} onClick=${() => app.save({ online: others })}>Stop showing online helpers<//></div></section>`;
+  return html`<section class="card"><header><h2>In your claude.ai projects</h2></header>
   <p class="muted">Helpers inside a claude.ai project run online, so they can't walk around in this office. You see them on the project's own page. To see them here, pick "Work in a local folder" when you start the job there, then ${app.projects.length && app.section ? `the ${app.projects[0].name} folder` : "the project's folder"}</p>
-  ${app.pins.length > 0 && html`<ul class="rows">${app.pins.map((pin) => html`<li key=${pin.url}><button class="row" onClick=${() => app.openPin(pin)}><${Icon} name="arrow" /><span class="title">${pin.name}</span><small>Open</small></button></li>`)}</ul>`}
-  <div class="actions left"><${Button} icon="plus" onClick=${() => app.popup(app.section && app.settings.pins.length ? { section: app.section.id } : "customize")}>Add a claude.ai project<//></div></section>`;
+  <${PinRows} app=${app} />
+  <div class="actions left"><${Button} icon="plus" onClick=${() => app.popup(app.section && app.settings.pins.length ? { section: app.section.id } : "customize")}>Add a claude.ai project<//>${app.section && keys.length > 0 && html`<${Button} icon="branch" onClick=${() => app.save({ online: [...others, ...keys] })}>Show online helpers<//>`}</div></section>`;
+};
 
 /** A section that has no projects would stay empty without a word. */
 const NoProjects = ({ app }) => html`<section class="card"><header><h2>${app.section.name} has no projects yet</h2></header>
@@ -147,6 +164,7 @@ function Details({ app, item, now, onClose }) {
   const [items, setItems] = useState(null);
   const [problem, setProblem] = useState("");
   useEffect(() => {
+    if (item.online) return setItems([]);
     api(`/api/subagent?id=${encodeURIComponent(item.id)}`, undefined, item.host === app.me.id ? undefined : item.host)
       .then((data) => { setItems(data.items); setProblem(""); }, (error) => setProblem(error.message));
   }, [item.id, item.lastAt, item.state]);
@@ -157,6 +175,7 @@ function Details({ app, item, now, onClose }) {
   return html`<${Popup} title=${`${nameOf(item)} from ${item.provider === "claude" ? "Claude" : "Codex"}`} wide onClose=${onClose}>
     <div class="helper">
       <div class="who"><${Figure} provider=${item.provider} job=${jobOf(item)} state=${item.state} size=${64} /><span><strong>${item.task}</strong><small>${took(item, now)}${item.state === "working" ? " so far" : `, ${ago(item.lastAt, now) === "now" ? "just now" : `${ago(item.lastAt, now)} ago`}`}</small></span><${State} state=${item.state} /></div>
+      ${item.online && html`<p class="muted">It works in an online thread, so what it was asked and what it found are in your claude.ai project</p>`}
       ${problem && html`<p class="problem">${problem}</p>`}
       ${!items && !problem && html`<p class="muted">Opening</p>`}
       ${asked && html`<section><h3>What it was asked</h3><p class="asked">${asked.text}</p></section>`}
@@ -165,7 +184,7 @@ function Details({ app, item, now, onClose }) {
       ${steps.length > 0 && html`<details open=${item.state === "working"}><summary>What it did, ${count(steps.length, "step")}</summary>
         <div class="log">${steps.slice(-150).map((row) => html`<${Row} key=${row.id} item=${row} />`)}</div></details>`}
     </div>
-    <footer><a class="button primary" href=${threadLink(item)} onClick=${onClose}><span>Open its thread</span></a></footer>
+    <footer>${!item.online ? html`<a class="button primary" href=${threadLink(item)} onClick=${onClose}><span>Open its thread</span></a>` : app.pins.length > 0 && html`<${Button} primary onClick=${() => { onClose(); app.openPin(app.pins[0]); }}>Open the project<//>`}</footer>
   <//>`;
 }
 
@@ -198,7 +217,7 @@ export function SubagentsView({ app }) {
     ${empty && html`<${NoProjects} app=${app} />`}
     ${crew && html`<${OfficeCard} app=${app} crew=${crew} onOpen=${setOpen} />`}
     <div class="grid"><div class="stack helpers">
-      <${Online} app=${app} />
+      <${Online} app=${app} problem=${crew?.problem} />
       ${crew?.made.length > 0 && html`<section class="card"><header><h2>Made by you</h2></header><${MadeCrew} list=${crew.made} onOpen=${setOpen} /></section>`}
       ${crew && html`<${Resting} list=${crew.all.filter((item) => item.state !== "working")} onOpen=${setOpen} />`}
       </div>

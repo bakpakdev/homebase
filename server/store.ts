@@ -52,6 +52,8 @@ export interface Settings {
   groups: Group[];
   pinnedThreads: string[];
   pins: { name: string; url: string }[];
+  /** The projects whose online helpers report to Homebase, by key. */
+  online: string[];
   calendarUrl: string;
   /** Never sent to the page, only to your own linked computers. */
   superwallKey: string;
@@ -101,7 +103,7 @@ const CARDS: Card[] = (
 /** Raise this when the cards change so much that a saved arrangement no longer fits. */
 const HOME = 3;
 /** Raise this when there is a new kind of setting. */
-const FORMAT = 1;
+const FORMAT = 2;
 
 const defaults: Settings = {
   updatedAt: 0,
@@ -118,6 +120,7 @@ const defaults: Settings = {
   groups: [],
   pinnedThreads: [],
   pins: [],
+  online: [],
   calendarUrl: "",
   superwallKey: "",
   setupSeen: false,
@@ -225,6 +228,7 @@ export function cleanSettings(input: Partial<Settings>, base: Settings): Setting
       .filter((id) => typeof id === "string" && id.length === 36)
       .slice(0, 200),
     pins,
+    online: (Array.isArray(input.online) ? input.online : base.online).filter((key) => typeof key === "string" && key.startsWith("git:") && key.length <= 300).slice(0, 20),
     calendarUrl: text(input.calendarUrl, 2000, base.calendarUrl).trim(),
     superwallKey: text(input.superwallKey, 300, base.superwallKey).trim(),
     setupSeen: typeof input.setupSeen === "boolean" ? input.setupSeen : base.setupSeen,

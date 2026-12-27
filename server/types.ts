@@ -42,6 +42,12 @@ export interface Subagent {
   project?: string;
 }
 
+/** A helper in an online thread that reported itself. Only its name and state are known. */
+export interface OnlineHelper extends Pick<Subagent, "id" | "provider" | "kind" | "startedAt" | "lastAt"> {
+  state: "working" | "done";
+  project: string;
+}
+
 /** A subagent you made yourself. It is there before it gets a job. */
 export interface Made {
   provider: Provider;

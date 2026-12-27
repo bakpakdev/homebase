@@ -58,13 +58,21 @@ export function mergeSubagents(lists, threads, projects) {
       const old = byId.get(item.id);
       if (parent && (!old || item.lastAt > old.lastAt)) byId.set(item.id, { ...item, host, parent });
     }
+  // One in an online thread reported itself. Its thread is not here, so it gets a stand-in.
+  for (const { host, online } of lists)
+    for (const item of online?.items ?? []) {
+      const project = projects.find(({ key }) => key === item.project);
+      const old = byId.get(item.id);
+      if (project && (!old || item.lastAt > old.lastAt))
+        byId.set(item.id, { ...item, host, online: true, task: "Online, in your Claude project", thread: `online ${project.key}`, parent: { id: `online ${project.key}`, provider: "claude", title: "Your online thread", project, online: true } });
+    }
   const all = [...byId.values()];
   const homes = new Map();
   for (const { made } of lists) for (const one of made ?? []) if (one.project) {
     const id = `${one.provider} ${one.name}`;
     homes.set(id, (homes.get(id) ?? new Set()).add(one.project));
   }
-  const known = new Set(threads.map((thread) => thread.project.key));
+  const known = new Set([...threads.map((thread) => thread.project.key), ...all.filter((item) => item.online).map((item) => item.project)]);
   const madeIn = (item) => {
     const keys = homes.get(`${item.provider} ${item.kind}`);
     return keys?.has(item.parent.project.key) ? item.parent.project.key : keys?.size === 1 ? [...keys][0] : undefined;

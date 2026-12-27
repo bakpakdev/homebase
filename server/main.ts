@@ -21,11 +21,12 @@ import {
 import { fetchProceeds, SuperwallError } from "./superwall.ts";
 import { accessToken, finishSignIn, signedIn, signOut, startSignIn } from "./superwall-account.ts";
 import { accounts, places, readIndex, serveChunk, serveHash, status as syncStatus } from "./sync.ts";
+import { readOnline } from "./online.ts";
 import { placeHelpers, readSubagents } from "./subagents.ts";
 import { readMade } from "./team.ts";
 import { findAll, findThread, readThreads } from "./threads.ts";
 import { findTool } from "./tools.ts";
-import { UserError, type Answer, type CalendarEvent, type Made, type Mail, type Mode, type Period, type Proceeds, type Provider, type Sale, type Subagent, type Thread } from "./types.ts";
+import { UserError, type Answer, type CalendarEvent, type Made, type Mail, type Mode, type OnlineHelper, type Period, type Proceeds, type Provider, type Sale, type Subagent, type Thread } from "./types.ts";
 
 const PORT = Number(process.env.HOMEBASE_PORT) || 4777;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -163,6 +164,17 @@ async function readTools(): Promise<void> {
 
 let helpers: Subagent[] = [];
 let made: Made[] = [];
+let online: { items: OnlineHelper[]; problem: string } = { items: [], problem: "" };
+let lookingOnline = false;
+async function lookOnline(): Promise<void> {
+  if (lookingOnline || (!settings.online.length && !online.items.length)) return;
+  lookingOnline = true;
+  try {
+    const projects = new Map((await threadsNow()).filter((thread) => thread.hasFolder).map(({ project }) => [project.key, project]));
+    const next = await readOnline(settings.online.flatMap((key) => projects.get(key) ?? []), online.items);
+    if (JSON.stringify(next) !== JSON.stringify(online)) { online = next; emit({ type: "board" }); }
+  } finally { lookingOnline = false; }
+}
 async function threadsNow(): Promise<Thread[]> {
   const files = await findAll();
   helpers = await readSubagents(files);
@@ -361,7 +373,7 @@ const api: Record<string, Handler> = {
     }
     return { items, state: run?.state ?? "idle", request: run?.requests[0]?.request ?? null };
   },
-  "GET /api/subagents": async () => ({ items: helpers, made }),
+  "GET /api/subagents": async () => ({ items: helpers, made, online }),
   "GET /api/subagent": async (_request, url) => {
     const helper = helpers.find((item) => item.id === url.searchParams.get("id"));
     if (!helper) throw new UserError("That subagent is no longer saved here", 404);
@@ -449,6 +461,7 @@ const api: Record<string, Handler> = {
     saveSettings({ ...cleanSettings(await body(request), settings), updatedAt: Date.now() });
     if (settings.calendarUrl !== before.calendarUrl) await readCalendar();
     if (settings.superwallKey !== before.superwallKey) await readProceeds();
+    if (settings.online.join() !== before.online.join()) void lookOnline();
     emit({ type: "settings" });
     return { settings: pageSettings(), calendar, proceeds };
   },
@@ -675,6 +688,7 @@ every(60_000, async () => {
   listenWide(); // Tailscale may have connected since.
   emit({ type: "board" });
 });
+every(20_000, lookOnline);
 // On its own, because Claude can take a minute.
 every(5000, readMailNow);
 watch(WEB, { recursive: true }, () => emit({ type: "reload" }));

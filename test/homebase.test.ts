@@ -106,6 +106,25 @@ test("subagents you made show before their first job, and as that job while they
   assert.deepEqual([busy.ready.length, busy.working[0].seat, busy.made[0].state], [0, busy.made[0].id, "working"]);
 });
 
+test("a helper in an online thread that reported itself works in its project, until it is lost", async () => {
+  const { readReport } = await import("../server/online.ts");
+  const now = Date.parse("2026-12-27T12:00:00Z");
+  const said = (change: object) => readReport("a", JSON.stringify({ kind: "artist", state: "working", started: now / 1000 - 60, at: now / 1000 - 60, ...change }), "p", now);
+  assert.equal(said({})?.state, "working");
+  assert.equal(said({ state: "done" })?.state, "done");
+  assert.equal(said({ at: now / 1000 - 4000 })?.state, "done", "it never said that it finished");
+  assert.deepEqual([said({ kind: 1 }), said({ at: "x" }), said({ at: 9e15 }), readReport("a", "null", "p", now), readReport("a", "{", "p", now)], [null, null, null, null, null]);
+  const project = { key: "p", name: "P" };
+  const made = [{ provider: "claude", name: "artist", about: "", project: "p" }];
+  const lists = ["pc", "mac"].map((host) => ({ host, items: [], made, online: { items: [said({})] } }));
+  const jobs = board.mergeSubagents(lists, [], [project]);
+  assert.deepEqual(jobs.map((one: any) => [one.id, one.project.key, one.online]), [["online-a", "p", true]], "once, also when both computers read it");
+  assert.equal(board.crewOf(lists, jobs, [project]).made[0].state, "working");
+  assert.equal(board.mergeSubagents(lists, [], []).length, 0);
+  const kept = store.cleanSettings({ online: ["git:github.com/me/app", "name:app", 3] as string[] }, store.settings);
+  assert.deepEqual(kept.online, ["git:github.com/me/app"]);
+});
+
 test("a section without projects gets the ones that share its name", () => {
   const group = (name: string, projects: string[] = []) => ({ name, projects, pins: [] });
   const projects = [{ key: "q", name: "scroll-the-quran" }, { key: "h", name: "homebase" }, { key: "x", name: "popup", hidden: true }];

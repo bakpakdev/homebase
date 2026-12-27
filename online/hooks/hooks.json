@@ -1,0 +1,6 @@
+{
+  "hooks": {
+    "SubagentStart": [{ "hooks": [{ "type": "command", "command": "[ \"$CLAUDE_CODE_REMOTE\" != true ] || python3 -I \"${CLAUDE_PLUGIN_ROOT}/report.py\"", "async": true, "timeout": 90 }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "[ \"$CLAUDE_CODE_REMOTE\" != true ] || python3 -I \"${CLAUDE_PLUGIN_ROOT}/report.py\"", "timeout": 90 }] }]
+  }
+}

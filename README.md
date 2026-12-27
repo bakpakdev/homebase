@@ -8,7 +8,7 @@ One place for Claude and Codex on all your computers. Your threads, projects, fi
 
 - **Tabs and sections**: every thread, project and page opens in a tab. Make sections in the sidebar for the things you work on. Pressing one changes the whole dashboard: its own color, cards, threads, projects, events, earnings and tabs. Home itself has no tabs.
 - **Threads**: shows the Claude and Codex threads saved on your computers and carries them on, with the same history the desktop apps use. Allow or deny what they want to do.
-- **Subagents**: a page with every helper your threads sent, what each one was asked, is doing now and answered, and a short guide to how they work. They are little figures in an office, dressed for their job. They wander around on a break, go to a computer when there is work, and lights hop between them when they send something. Subagents you make in a project show up by themselves within a few seconds, before their first job. The ones inside a claude.ai project run online and cannot be read from here, so the page links to that project instead.
+- **Subagents**: a page with every helper your threads sent, what each one was asked, is doing now and answered, and a short guide to how they work. They are little figures in an office, dressed for their job. They wander around on a break, go to a computer when there is work, and lights hop between them when they send something. Subagents you make in a project show up by themselves within a few seconds, before their first job. The ones inside a claude.ai project run online and cannot be read from here, but they can report themselves, see [Online helpers](#online-helpers).
 - **Claude and Codex**: the real pages of both, inside the same window.
 - **Split**: in a section, up to six screens next to each other, each with any page or thread.
 - **Calendar**: your Google Calendar by week or month, read only. Press an event for its meeting link, guests, place, files and notes.
@@ -57,3 +57,12 @@ A phone with Tailscale can open the same address in its browser.
 `npm run typecheck` and `npm test` check it. `CLAUDE.md` explains how the code is laid out.
 
 Apache-2.0. The calendar reader in `server/vendor` is [ical.js](https://github.com/kewisch/ical.js), under MPL-2.0.
+
+## Online helpers
+
+Helpers in the cloud threads of a claude.ai project can tell Homebase when they start and finish, so they walk to a desk too.
+
+1. Write your repository in `online/repositories.txt`, as `owner/name`. Helpers in any other repository report nothing. Then zip the folder `online` and add the zip to your Claude account under [Customize, Plugins](https://claude.ai/customize/plugins), with **Upload plugin**. It is a hook that only runs in cloud threads. Threads that you start after that use it.
+2. In Homebase, open the section, go to **Subagents** and click **Show online helpers**.
+
+The hook writes to a branch called `homebase-helpers` in the GitHub repository the thread works in: the helper's name, whether it works or is done, and the time. Never what it was asked or what it found. Everyone who can see the repository can see that branch. Homebase reads it with the sign-in that Git already has on your computer. A helper that never says it is done counts as done after an hour.
