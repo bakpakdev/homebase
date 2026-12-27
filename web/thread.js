@@ -88,9 +88,11 @@ export function Composer({ app, thread, fresh, project, provider: wanted, first 
   const places = app.projects
     .toSorted((a, b) => near(b) - near(a))
     .filter((item) => !project || item.key === project)
-    .flatMap((item) => item.places.filter((place) => place.ready).map((place) => ({ ...place, name: item.name, value: `${place.host}|${place.root}` })));
+    .flatMap((item) => item.places.filter((place) => place.ready).map((place) => ({ ...place, name: item.name, near: near(item), value: `${place.host}|${place.root}` })));
   const [where, setWhere] = useState(null);
-  const chosen = where ?? places.find((place) => place.host === app.me.id)?.value ?? places[0]?.value ?? "other";
+  // In a section, its own project on the other computer comes before another project here.
+  const ours = places.filter((place) => place.near);
+  const chosen = where ?? ((ours.length ? ours : places).find((place) => place.host === app.me.id) ?? ours[0] ?? places[0])?.value ?? "other";
   const [folder, setFolder] = useState("");
   const host = thread?.host ?? (chosen === "other" ? app.me.id : chosen.split("|")[0]);
   const models = app.hosts.find((item) => item.id === host)?.models?.[provider] ?? [];

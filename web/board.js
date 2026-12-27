@@ -45,8 +45,11 @@ export function groupProjects(threads, changes = {}) {
   );
 }
 
-/** Subagents of the threads on screen, newest first. A copied thread brings copies of its subagents, which count once. */
-export function mergeSubagents(lists, threads) {
+/**
+ * Subagents that work for these projects, newest first. A copied thread brings copies of its subagents, which count once.
+ * A thread can start in another folder, so a subagent belongs to the project it was made in, or else where its files are.
+ */
+export function mergeSubagents(lists, threads, projects) {
   const byThread = new Map(threads.map((thread) => [thread.id, thread]));
   const byId = new Map();
   for (const { host, items } of lists)
@@ -55,7 +58,23 @@ export function mergeSubagents(lists, threads) {
       const old = byId.get(item.id);
       if (parent && (!old || item.lastAt > old.lastAt)) byId.set(item.id, { ...item, host, parent });
     }
-  return [...byId.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+  const all = [...byId.values()];
+  const homes = new Map();
+  for (const { made } of lists) for (const one of made ?? []) if (one.project) {
+    const id = `${one.provider} ${one.name}`;
+    homes.set(id, (homes.get(id) ?? new Set()).add(one.project));
+  }
+  const known = new Map(threads.map((thread) => [thread.project.key, thread.project]));
+  const madeIn = (item) => {
+    const keys = homes.get(`${item.provider} ${item.kind}`);
+    return keys?.has(item.parent.project.key) ? item.parent.project.key : keys?.size === 1 ? [...keys][0] : undefined;
+  };
+  // The others of the same thread go along when nothing says where they belong.
+  const together = new Map();
+  for (const item of all) { const key = madeIn(item); if (key) together.set(item.thread, key); }
+  return all.map((item) => ({ ...item, project: known.get(madeIn(item) ?? item.project ?? together.get(item.thread)) ?? item.parent.project }))
+    .filter((item) => projects.some((project) => project.key === item.project.key))
+    .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
 }
 
 /**
@@ -74,7 +93,7 @@ export function crewOf(lists, items, projects) {
   const free = new Set(all);
   /** The one from the project itself comes before one that works everywhere. */
   const whose = (item) => {
-    const same = all.filter((one) => one.provider === item.provider && one.kind === item.kind && (!one.project || one.project.key === item.parent.project.key));
+    const same = all.filter((one) => one.provider === item.provider && one.kind === item.kind && (!one.project || one.project.key === item.project.key));
     return same.find((one) => one.project) ?? same[0];
   };
   const jobs = items.map((item) => ({ item, own: whose(item) }));

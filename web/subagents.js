@@ -32,7 +32,7 @@ export function useSubagents(app) {
   useEffect(() => { load(); }, [online.join()]);
   useEvents((event) => { if (event.type === "board") load(); });
   if (!lists) return null;
-  const all = mergeSubagents(lists, app.threads);
+  const all = mergeSubagents(lists, app.allThreads, app.projects);
   return { all, ...crewOf(lists, all, app.projects) };
 }
 
@@ -124,7 +124,7 @@ export const MadeCrew = ({ list, onOpen }) => html`<ul class="crew">${list.map((
 
 /** A claude.ai project keeps its threads and helpers online, and there is no way to read them from here. */
 const Online = ({ app }) => html`<section class="card"><header><h2>In your claude.ai projects</h2></header>
-  <p class="muted">Helpers inside a claude.ai project run online, so they can't walk around in this office. You see them on the project's own page</p>
+  <p class="muted">Helpers inside a claude.ai project run online, so they can't walk around in this office. You see them on the project's own page. To see them here, say in your message there that it should run on your computer, in ${app.projects.length && app.section ? `the ${app.projects[0].name} folder` : "the project's folder"}</p>
   ${app.pins.length > 0 && html`<ul class="rows">${app.pins.map((pin) => html`<li key=${pin.url}><button class="row" onClick=${() => app.openPin(pin)}><${Icon} name="arrow" /><span class="title">${pin.name}</span><small>Open</small></button></li>`)}</ul>`}
   <div class="actions left"><${Button} icon="plus" onClick=${() => app.popup(app.section && app.settings.pins.length ? { section: app.section.id } : "customize")}>Add a claude.ai project<//></div></section>`;
 

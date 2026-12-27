@@ -21,7 +21,7 @@ import {
 import { fetchProceeds, SuperwallError } from "./superwall.ts";
 import { accessToken, finishSignIn, signedIn, signOut, startSignIn } from "./superwall-account.ts";
 import { accounts, places, readIndex, serveChunk, serveHash, status as syncStatus } from "./sync.ts";
-import { readSubagents } from "./subagents.ts";
+import { placeHelpers, readSubagents } from "./subagents.ts";
 import { readMade } from "./team.ts";
 import { findAll, findThread, readThreads } from "./threads.ts";
 import { findTool } from "./tools.ts";
@@ -167,6 +167,7 @@ async function threadsNow(): Promise<Thread[]> {
   const files = await findAll();
   helpers = await readSubagents(files);
   const saved = await readThreads(places, files, helpers);
+  helpers = placeHelpers(helpers, saved);
   made = await readMade(saved).catch(() => made);
   const byId = new Map(saved.map((thread) => [thread.id, thread]));
   for (const thread of saved)

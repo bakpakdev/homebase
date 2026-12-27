@@ -3,7 +3,7 @@ import path from "node:path";
 import { claudeRows } from "./claude.ts";
 import { readRecords } from "./codex.ts";
 import { ACTIVE_MS, list, MAX_THREADS, parsed, readEnds, tidyTitle, type Found, type Rows } from "./threads.ts";
-import type { Subagent } from "./types.ts";
+import type { Project, Subagent, Thread } from "./types.ts";
 
 const MAX = 200;
 /** One command can take minutes without a new line in the file. */
@@ -14,7 +14,7 @@ interface Helper {
   thread: string;
 }
 /** What the files say, before the clock is looked at. */
-type Summary = Omit<Subagent, "id" | "thread" | "state"> & { end: "done" | "failed" | "answered" | null; busy: boolean };
+type Summary = Omit<Subagent, "id" | "thread" | "state" | "project"> & { end: "done" | "failed" | "answered" | null; busy: boolean; paths: string[] };
 
 /** Read once for each change, because this is looked at every few seconds. */
 const cache = new Map<string, { mtimeMs: number; summary: Summary | null }>();
@@ -46,6 +46,38 @@ async function codexHelpers(files: Found[]): Promise<Helper[]> {
   });
 }
 
+/** The full paths in what a helper asked its tools to do. */
+function pathsIn(records: Rows): string[] {
+  const found: string[] = [];
+  const look = (value: unknown): void => {
+    if (typeof value === "string") {
+      if (/^([a-z]:[\\/]|\/)/i.test(value) && !value.includes("\n")) found.push(value);
+      else found.push(...(value.match(/(?<![\w.:/\\])(?:[a-z]:[\\/]|\/)[^\s"'`;|<>]+/gi) ?? []));
+    } else if (value && typeof value === "object") Object.values(value).forEach(look);
+  };
+  for (const record of records) {
+    const content = (record.message as { content?: unknown } | undefined)?.content;
+    if (Array.isArray(content)) for (const part of content) if (part?.type === "tool_use") look(part.input);
+    const payload = record.payload as { type?: unknown; arguments?: unknown } | undefined;
+    if (payload?.type === "function_call" && typeof payload.arguments === "string")
+      try { look(JSON.parse(payload.arguments)); } catch { /* Cut off. */ }
+  }
+  return found.slice(0, 200);
+}
+
+/** The project that most of these paths are in. */
+export function workedIn(paths: string[], projects: Pick<Project, "key" | "root">[]): string | undefined {
+  const plain = (text: string) => text.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  // The deepest folder wins when one project is inside another.
+  const roots = projects.map(({ key, root }) => ({ key, root: plain(root) })).sort((a, b) => b.root.length - a.root.length);
+  const votes = new Map<string, number>();
+  for (const one of paths.map(plain)) {
+    const key = roots.find(({ root }) => one === root || one.startsWith(`${root}/`))?.key;
+    if (key) votes.set(key, (votes.get(key) ?? 0) + 1);
+  }
+  return [...votes].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
 export function summarize(provider: Subagent["provider"], records: Rows, meta: Record<string, unknown>, mtimeMs: number): Summary | null {
   const items = provider === "claude"
     ? claudeRows(records.filter((record) => (record.type === "user" || record.type === "assistant") && !record.isMeta) as unknown as Parameters<typeof claudeRows>[0])
@@ -70,6 +102,7 @@ export function summarize(provider: Subagent["provider"], records: Rows, meta: R
     answer: last?.kind === "text" ? last.text.slice(0, 600) : "",
     end,
     busy: last?.kind === "tool",
+    paths: pathsIn(records),
   };
 }
 
@@ -94,6 +127,17 @@ async function read({ found }: Helper, now: number): Promise<Summary | null> {
   return summary;
 }
 
+/** A thread can start in one folder and have its helpers work in another. Says so on those helpers. */
+export function placeHelpers(helpers: Subagent[], threads: Pick<Thread, "id" | "project">[]): Subagent[] {
+  const projects = [...new Map(threads.map(({ project }) => [project.root, project])).values()];
+  const own = new Map(threads.map((thread) => [thread.id, thread.project.key]));
+  return helpers.map((helper) => {
+    const project = workedIn(pathsOf.get(helper.id) ?? [], projects);
+    return project && project !== own.get(helper.thread) ? { ...helper, project } : helper;
+  });
+}
+const pathsOf = new Map<string, string[]>();
+
 /** The latest subagents of the recent threads, newest first. */
 export async function readSubagents(files: Found[], now = Date.now()): Promise<Subagent[]> {
   const recent = files.slice(0, MAX_THREADS);
@@ -103,7 +147,8 @@ export async function readSubagents(files: Found[], now = Date.now()): Promise<S
   const all = await Promise.all(helpers.map(async (helper): Promise<Subagent | null> => {
     const summary = await read(helper, now);
     if (!summary) return null;
-    const { end, busy, ...rest } = summary;
+    const { end, busy, paths, ...rest } = summary;
+    pathsOf.set(helper.found.id, paths);
     return { ...rest, id: helper.found.id, thread: helper.thread, state: stateOf({ end, busy, lastAt: rest.lastAt }, now) };
   }));
   return all.filter((helper) => helper !== null).sort((a, b) => b.lastAt.localeCompare(a.lastAt));

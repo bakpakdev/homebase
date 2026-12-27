@@ -38,6 +38,8 @@ export interface Subagent {
   /** The last thing it did. */
   doing: string;
   answer: string;
+  /** The project its files are in, when that is another one than its thread's. */
+  project?: string;
 }
 
 /** A subagent you made yourself. It is there before it gets a job. */

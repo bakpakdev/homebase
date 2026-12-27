@@ -18,7 +18,7 @@ const { originOf, projectOf, remoteKey } = await import("../server/projects.ts")
 const { isTailscale, peerUrl } = await import("../server/peers.ts");
 const { freePath, safeName } = await import("../server/files.ts");
 const { eventDetails, eventsBetween } = await import("../server/calendar.ts");
-const { readSubagents, stateOf, summarize } = await import("../server/subagents.ts");
+const { readSubagents, stateOf, summarize, workedIn } = await import("../server/subagents.ts");
 const { justReads } = await import("../server/claude.ts");
 const { cleanMail } = await import("../server/mail.ts");
 const { fetchProceeds } = await import("../server/superwall.ts");
@@ -101,7 +101,7 @@ test("subagents you made show before their first job, and as that job while they
   const lists = [{ host: "pc", items: [], made }, { host: "mac", items: [], made }];
   assert.deepEqual(board.crewOf(lists, [], [project]).ready.map((one: any) => one.kind), ["icon-artist"]);
   assert.equal(board.crewOf(lists, [], []).made.length, 0, "only in the section of its project");
-  const job = { id: "j", provider: "claude", kind: "icon-artist", task: "Draw", state: "working", parent: { project } };
+  const job = { id: "j", provider: "claude", kind: "icon-artist", task: "Draw", state: "working", project, parent: { project } };
   const busy = board.crewOf(lists, [job], [project]);
   assert.deepEqual([busy.ready.length, busy.working[0].seat, busy.made[0].state], [0, busy.made[0].id, "working"]);
 });
@@ -115,6 +115,14 @@ test("a section without projects gets the ones that share its name", () => {
   assert.deepEqual(board.withProjects([group("Quran Scroll")], [], [{ url: "u", name: "Quran Scroll" }])[0].pins, ["u"]);
 });
 
+test("a subagent belongs where most of its files are", () => {
+  const projects = [{ key: "a", root: "C:\\code\\app" }, { key: "b", root: "/code/app-two" }];
+  assert.equal(workedIn(["c:/code/app/x.ts", "C:\\code\\app\\y.ts", "/code/app-two/z"], projects), "a");
+  assert.equal(workedIn(["/code/app-twofold/z", "/usr/bin"], projects), undefined);
+  const row = { type: "assistant", uuid: "v", message: { content: [{ type: "tool_use", id: "1", name: "Bash", input: { command: "cd /code/app-two && ls; curl https://x.com/a" } }] } };
+  assert.deepEqual(summarize("claude", [{ type: "user", uuid: "u", message: { content: "Go" } }, row], {}, Date.now())?.paths, ["/code/app-two"]);
+});
+
 test("a subagent is dressed for its kind, or for the first word of its task that names a job", () => {
   const job = (kind: string, task: string) => board.jobOf({ kind, task });
   assert.equal(job("Explore", "Build a list"), "scout");
@@ -126,10 +134,18 @@ test("a subagent is dressed for its kind, or for the first word of its task that
   assert.equal(job("default", "Something else"), "helper");
 });
 
-test("subagents of a thread on both computers show once, and only for threads on screen", () => {
+test("subagents of a thread on both computers show once, in the project they belong to", () => {
   const item = (id: string, thread: string, lastAt: string) => ({ id, thread, lastAt });
-  const list = board.mergeSubagents([{ host: "pc", items: [item("a", "t", "1"), item("b", "gone", "1")] }, { host: "mac", items: [item("a", "t", "2")] }], [{ id: "t", title: "T" }]);
-  assert.deepEqual(list.map((one: any) => [one.id, one.host, one.parent.title]), [["a", "mac", "T"]]);
+  const [here, there] = [{ key: "here" }, { key: "there" }];
+  const threads = [{ id: "t", title: "T", project: here }, { id: "u", title: "U", project: here }];
+  const merge = (items: object[], projects: object[], made: object[] = []) =>
+    board.mergeSubagents([{ host: "pc", items, made }, { host: "mac", items: [item("a", "t", "2")] }], threads, projects).map((one: any) => [one.id, one.host, one.project.key]);
+  assert.deepEqual(merge([item("a", "t", "1"), item("b", "gone", "1")], [here, there]), [["a", "mac", "here"]]);
+  // Started from another folder, but made for this project. The other one of that thread goes along.
+  threads.push({ id: "v", title: "V", project: there });
+  const away = [{ ...item("c", "u", "4"), kind: "artist", provider: "claude" }, item("d", "u", "3")];
+  assert.deepEqual(merge(away, [there], [{ provider: "claude", name: "artist", project: "there" }]), [["c", "pc", "there"], ["d", "pc", "there"]]);
+  assert.deepEqual(merge([{ ...item("e", "u", "4"), project: "there" }], [there]), [["e", "pc", "there"]]);
 });
 
 test("a project has the same key however its Git address is written", () => {
