@@ -64,7 +64,7 @@ export function mergeSubagents(lists, threads, projects) {
       const project = projects.find(({ key }) => key === item.project);
       const old = byId.get(item.id);
       if (project && (!old || item.lastAt > old.lastAt))
-        byId.set(item.id, { ...item, host, online: true, task: "Online, in your Claude project", thread: `online ${project.key}`, parent: { id: `online ${project.key}`, provider: "claude", title: "Your online thread", project, online: true } });
+        byId.set(item.id, { ...item, host, online: true, task: "In your Claude project", thread: `online ${project.key}`, parent: { id: `online ${project.key}`, provider: "claude", title: "Your online thread", project, online: true } });
     }
   const all = [...byId.values()];
   const homes = new Map();

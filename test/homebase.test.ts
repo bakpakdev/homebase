@@ -121,6 +121,7 @@ test("a helper in an online thread that reported itself works in its project, un
   assert.deepEqual(jobs.map((one: any) => [one.id, one.project.key, one.online]), [["online-a", "p", true]], "once, also when both computers read it");
   assert.equal(board.crewOf(lists, jobs, [project]).made[0].state, "working");
   assert.equal(board.mergeSubagents(lists, [], []).length, 0);
+  assert.equal(board.jobOf({ ...jobs[0], kind: "general-purpose" }), "helper", "the words Homebase adds say nothing about its job");
   const kept = store.cleanSettings({ online: ["git:github.com/me/app", "name:app", 3] as string[] }, store.settings);
   assert.deepEqual(kept.online, ["git:github.com/me/app"]);
 });
