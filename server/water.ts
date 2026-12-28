@@ -5,46 +5,53 @@ import { list, type Found } from "./threads.ts";
 import type { Provider } from "./types.ts";
 
 /**
- * An estimate of the water that cools the data centers while they work on your threads.
+ * Counts the tokens of your threads, and estimates the water that cools the data centers while they work on your threads.
  *
  * Neither company says what a thread uses, so this goes by the text that went in and out:
  * - Electricity for a million tokens, by Simon Couch: https://www.simonpcouch.com/blog/2026-01-20-cc-impact/
  * - Liters for a kilowatt hour, as Google measured in its own data centers: https://arxiv.org/abs/2508.15734
  */
-const WATT_HOURS = { fresh: 390, stored: 490, again: 39, written: 1950 };
+/** For text that is new, new and kept for later, read again, and written. */
+const WATT_HOURS = [390, 490, 39, 1950];
 const ML_PER_WATT_HOUR = 1.15;
 
-/** Watt hours for each day, such as 2026-12-27. */
-type Days = Record<string, number>;
+/** Tokens, in the order of WATT_HOURS. */
+type Tokens = number[];
+/** By day, such as 2026-12-27. */
+type Days = Record<string, Tokens>;
 interface Read {
   /** How far the file was read, in bytes. */
   at: number;
   days: Days;
   /** The last answer that was counted. Claude writes one down again as it grows, Codex repeats it. */
-  last?: { id: string; day: string; used: number };
+  last?: { id: string; day: string; used: Tokens };
   /** For a Codex thread that began as a copy of another one: when that was. */
   copied?: number;
 }
 interface Saved {
   files: Record<string, Read>;
+  format: number;
   /** By thread. Threads are copied between computers, so the higher number wins and nothing counts twice. */
   threads: Record<string, Days>;
 }
-const saved: Saved = { files: {}, threads: {}, ...readJson<Partial<Saved>>("water.json") };
+/** Raise this when what is saved changes. Everything is then counted again. */
+const FORMAT = 2;
+const before = readJson<Saved>("water.json");
+const saved: Saved = before?.format === FORMAT ? before : { format: FORMAT, files: {}, threads: {} };
 export const waterThreads = () => saved.threads;
 
 const number = (value: unknown) => (typeof value === "number" && value > 0 ? value : 0);
-const cost = (fresh: unknown, stored: unknown, again: unknown, written: unknown) =>
-  (number(fresh) * WATT_HOURS.fresh + number(stored) * WATT_HOURS.stored + number(again) * WATT_HOURS.again + number(written) * WATT_HOURS.written) / 1e6;
+const wattHours = (tokens: Tokens) => tokens.reduce((sum, some, at) => sum + (some * WATT_HOURS[at]!) / 1e6, 0);
+const plus = (a: Tokens = [0, 0, 0, 0], b: Tokens, sign = 1): Tokens => a.map((some, at) => some + sign * b[at]!);
 export function dayOf(time: number): string {
   const date = new Date(time);
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
 }
 
-function count(read: Read, id: string, time: number, used: number): void {
-  if (read.last?.id === id) read.days[read.last.day] = (read.days[read.last.day] ?? 0) - read.last.used;
+function count(read: Read, id: string, time: number, used: Tokens): void {
+  if (read.last?.id === id) read.days[read.last.day] = plus(read.days[read.last.day], read.last.used, -1);
   const day = read.last?.id === id ? read.last.day : dayOf(time);
-  read.days[day] = (read.days[day] ?? 0) + used;
+  read.days[day] = plus(read.days[day], used);
   read.last = { id, day, used };
 }
 
@@ -56,7 +63,7 @@ export function addLine(read: Read, provider: Provider, record: Record<string, a
     const usage = record.message?.usage;
     // The start of a branched thread was already counted in the first one.
     if (record.type !== "assistant" || !usage || record.forkedFrom) return;
-    return count(read, String(record.message.id), time, cost(usage.input_tokens, usage.cache_creation_input_tokens, usage.cache_read_input_tokens, usage.output_tokens));
+    return count(read, String(record.message.id), time, [usage.input_tokens, usage.cache_creation_input_tokens, usage.cache_read_input_tokens, usage.output_tokens].map(number));
   }
   const { payload } = record;
   if (record.type === "session_meta" && payload?.forked_from_id) read.copied ??= time;
@@ -65,7 +72,7 @@ export function addLine(read: Read, provider: Provider, record: Record<string, a
   const id = String(info.total_token_usage?.total_tokens);
   if (id === read.last?.id) return;
   const { input_tokens: all, cached_input_tokens: again, output_tokens: written } = info.last_token_usage;
-  count(read, id, time, cost(number(all) - number(again), 0, again, written));
+  count(read, id, time, [number(all) - number(again), 0, again, written].map(number));
 }
 
 const MARKS = { claude: ['"usage"'], codex: ['"token_count"', '"session_meta"'] };
@@ -108,7 +115,7 @@ export function mergeWater(threads: unknown): boolean {
   for (const [id, days] of Object.entries(threads && typeof threads === "object" ? threads : {})) {
     if (!/^(claude|codex):[\w-]{1,80}$/.test(id) || !days || typeof days !== "object") continue;
     for (const [day, used] of Object.entries(days)) {
-      if (!/^\d{4}-\d\d-\d\d$/.test(day) || typeof used !== "number" || !(used > (saved.threads[id]?.[day] ?? 0) + 1e-9)) continue;
+      if (!/^\d{4}-\d\d-\d\d$/.test(day) || !Array.isArray(used) || used.length !== 4 || !used.every(Number.isFinite) || !(wattHours(used) > wattHours(saved.threads[id]?.[day] ?? []) + 1e-9)) continue;
       (saved.threads[id] ??= {})[day] = used;
       more = true;
     }
@@ -154,20 +161,21 @@ export function addWater(threads: unknown): boolean {
   return more;
 }
 
-/** What the page shows, in milliliters. */
+/** What the page shows: milliliters and tokens. */
 export function water(now = Date.now()) {
   const days: Days = {};
-  const by = { claude: 0, codex: 0 };
+  const by: Record<Provider, Tokens> = { claude: [0, 0, 0, 0], codex: [0, 0, 0, 0] };
   for (const [id, used] of Object.entries(saved.threads))
-    for (const [day, hours] of Object.entries(used)) {
-      const ml = hours * ML_PER_WATT_HOUR;
-      days[day] = (days[day] ?? 0) + ml;
-      by[id.startsWith("codex") ? "codex" : "claude"] += ml;
+    for (const [day, tokens] of Object.entries(used)) {
+      const provider = id.startsWith("codex") ? "codex" : "claude";
+      days[day] = plus(days[day], tokens);
+      by[provider] = plus(by[provider], tokens);
     }
+  const sum = (tokens: Tokens = [0, 0, 0, 0]) => ({ ml: wattHours(tokens) * ML_PER_WATT_HOUR, tokens: tokens.reduce((all, some) => all + some, 0), again: tokens[2]!, written: tokens[3]! });
   const date = new Date(now);
   const week = Array.from({ length: 7 }, (_, at) => {
     const day = dayOf(new Date(date.getFullYear(), date.getMonth(), date.getDate() - 6 + at).getTime());
-    return { day, ml: days[day] ?? 0 };
+    return { day, ...sum(days[day]) };
   });
-  return { counting: !counted, week, by, since: Object.keys(days).sort()[0] ?? null };
+  return { counting: !counted, week, by: { claude: sum(by.claude), codex: sum(by.codex) }, since: Object.keys(days).sort()[0] ?? null };
 }

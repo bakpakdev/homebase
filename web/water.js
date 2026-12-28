@@ -1,4 +1,4 @@
-// The glass on Home: about how much water your threads with Claude and Codex used today.
+// The glass on Home: about how much water your threads with Claude and Codex used today, and how many tokens.
 import { api, html, Popup, useEffect, useRef, useState } from "/ui.js";
 import { useEvents } from "/app.js";
 import { useCount } from "/motion.js";
@@ -11,6 +11,7 @@ function amount(ml) {
   const [small, large, name, big] = american ? [29.574, 3785.4, "oz", "gallons"] : [1, 1000, "ml", "liters"];
   return ml < large ? `${round(ml / small)} ${name}` : `${round(ml / large)} ${big}`;
 }
+const short = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const dayName = (day, weekday) => new Date(`${day}T12:00`).toLocaleDateString([], { weekday });
 
 function useWater() {
@@ -50,31 +51,36 @@ export function Water({ app }) {
   const data = useWater();
   const today = data?.week.at(-1).ml ?? 0;
   const shown = useCount(today);
+  const tokens = useCount(data?.week.at(-1).tokens ?? 0);
   if (!data) return html`<p class="empty">Filling the glass</p>`;
   const full = Math.floor(today / GLASS);
   const busy = app.allThreads.some((thread) => thread.state === "working");
-  const said = data.counting ? "Counting your earlier threads" : full ? `${full === 1 ? "1 full glass" : `${full} full glasses`} today` : "Water used today";
-  return html`<button type="button" class="water" aria-label=${`${amount(today)} of water used today. See more`} onClick=${() => app.popup("water")}>
-    <${Glass} part=${today / GLASS - full} ml=${today} busy=${busy} /><strong>${amount(shown)}</strong><small>${said}</small></button>`;
+  const said = data.counting ? "Counting" : full ? full === 1 ? "1 full glass" : `${full} full glasses` : "of water";
+  return html`<button type="button" class="water" aria-label=${`${amount(today)} of water and ${short.format(data.week.at(-1).tokens)} tokens today. See more`} onClick=${() => app.popup("water")}>
+    <${Glass} part=${today / GLASS - full} ml=${today} busy=${busy} /><small class="used-today">Used today</small>
+    <span class="pair-of"><span><strong>${amount(shown)}</strong><small>${said}</small></span><span><strong>${short.format(tokens)}</strong><small>tokens burned</small></span></span></button>`;
 }
 
 function Week({ week }) {
   const most = Math.max(GLASS / 4, ...week.map((day) => day.ml));
-  return html`<ol class="week-water" aria-label="The last 7 days">${week.map(({ day, ml }, at) => html`
-    <li key=${day} data-today=${at === 6} data-tip=${`${dayName(day, "long")}\n${amount(ml)}`}><span><i style=${{ height: `${(ml / most) * 100}%` }}></i></span><small>${dayName(day, "short")}</small></li>`)}</ol>`;
+  return html`<ol class="week-water" aria-label="The last 7 days">${week.map(({ day, ml, tokens }, at) => html`
+    <li key=${day} data-today=${at === 6} data-tip=${`${dayName(day, "long")}\n${amount(ml)}\n${short.format(tokens)} tokens`}><span><i style=${{ height: `${(ml / most) * 100}%` }}></i></span><small>${dayName(day, "short")}</small></li>`)}</ol>`;
 }
 
 export function WaterPopup({ onClose }) {
   const data = useWater();
-  const row = (name, ml) => html`<li class="row"><span class="title">${name}</span><small>${amount(ml)}</small></li>`;
+  const row = (name, { ml, tokens }) => html`<li class="row"><span class="title">${name}</span><small>${amount(ml)}</small><small>${short.format(tokens)} tokens</small></li>`;
+  const today = data?.week.at(-1);
+  const add = (list) => list.reduce((sum, day) => ({ ml: sum.ml + day.ml, tokens: sum.tokens + day.tokens }), { ml: 0, tokens: 0 });
   const link = (url, text) => html`<a href=${url} target="_blank" rel="noopener">${text}</a>`;
-  return html`<${Popup} title="Your water" onClose=${onClose}>
-    ${data && html`<${Week} week=${data.week} /><ul class="rows">
-      ${row("Today", data.week.at(-1).ml)}${row("Last 7 days", data.week.reduce((sum, day) => sum + day.ml, 0))}
+  return html`<${Popup} title="Water and tokens" onClose=${onClose}>
+    ${data && html`<${Week} week=${data.week} /><ul class="rows sums">
+      ${row("Today", today)}${row("Last 7 days", add(data.week))}
       ${row("Claude, all days", data.by.claude)}${row("Codex, all days", data.by.codex)}</ul>
       ${data.since && html`<p class="muted">Counted since ${new Date(`${data.since}T12:00`).toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" })}</p>`}`}
     <div class="about-water">
-      <p>This is a rough estimate, and the real number could be several times higher or lower. Claude and Codex do not say how much water they use.</p>
+      <p>A token is a small piece of text, about three quarters of a word. ${today?.tokens > 0 && `Of today's ${short.format(today.tokens)}, ${short.format(today.again)} are your threads being read again for each step, which uses much less than new text. ${short.format(today.written)} were written for you.`} The tokens are counted exactly as Claude and Codex report them.</p>
+      <p>The water is a rough estimate, and the real number could be several times higher or lower. Claude and Codex do not say how much water they use.</p>
       <p>Homebase looks at how much text your threads sent and got back, on all your linked computers and with their subagents. It turns that into electricity with ${link("https://www.simonpcouch.com/blog/2026-01-20-cc-impact/", "an estimate for Claude Code")}, and into cooling water with ${link("https://arxiv.org/abs/2508.15734", "what Google measured")} in its data centers.</p>
       <p>Making the electricity takes water too, about four times as much again in the United States. That is not in the glass.</p>
       <p>Chats on claude.ai, ChatGPT, your phone and in online threads are not counted, because Homebase cannot see them.</p>

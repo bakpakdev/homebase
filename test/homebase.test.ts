@@ -476,22 +476,23 @@ test("the glass counts each answer once, on the day it was given", () => {
   // Claude writes an answer down again as it grows, and a branched thread starts with the old answers.
   for (const row of [said("a", 100), said("a", 1000), said("b", 1000), said("c", 9000, { forkedFrom: { sessionId: "x" } })]) addLine(claude, "claude", row);
   assert.deepEqual(Object.keys(claude.days), ["2026-03-04"]);
-  assert.ok(Math.abs(claude.days["2026-03-04"] - 3.9) < 1e-9);
+  assert.deepEqual(claude.days["2026-03-04"], [0, 0, 0, 2000]);
 
   const codex: any = { at: 0, days: {} };
   const used = (total: number, hour: number) => ({ type: "event_msg", timestamp: at(hour), payload: { type: "token_count", info: { total_token_usage: { total_tokens: total }, last_token_usage: { input_tokens: 1000, cached_input_tokens: 1000, output_tokens: 1000 } } } });
   for (const row of [{ type: "session_meta", timestamp: at(9), payload: { forked_from_id: "p" } }, used(5, 9), used(2005, 10), used(2005, 11), used(4005, 12)]) addLine(codex, "codex", row);
-  assert.ok(Math.abs(codex.days["2026-03-04"] - 2 * 1.989) < 1e-9, "the copied start and the repeated line are left out");
+  assert.deepEqual(codex.days["2026-03-04"], [0, 0, 2000, 2000], "the copied start and the repeated line are left out");
 });
 
 test("a thread that is on two computers counts once", () => {
-  assert.equal(mergeWater({ "claude:one": { "2026-03-04": 10 }, "nonsense": { "2026-03-04": 99 }, "codex:two": { "2026-03-03": "5" } }), true);
-  assert.equal(mergeWater({ "claude:one": { "2026-03-04": 8 } }), false);
-  assert.equal(mergeWater({ "claude:one": { "2026-03-04": 20 } }), true);
+  const day = (written: number) => ({ "2026-03-04": [0, 0, 1000, written] });
+  assert.equal(mergeWater({ "claude:one": day(10_000), "nonsense": day(1), "codex:two": { "2026-03-03": 5 }, "codex:three": { "2026-03-03": [1, 2, "3", 4] } }), true);
+  assert.equal(mergeWater({ "claude:one": day(8000) }), false);
+  assert.equal(mergeWater({ "claude:one": day(20_000) }), true);
   const { week, by, since } = water(new Date(2026, 2, 4, 12).getTime());
-  assert.deepEqual([week.length, week[6]!.day, week[6]!.ml, by.claude, by.codex, since], [7, "2026-03-04", 23, 23, 0, "2026-03-04"]);
+  assert.deepEqual([week.length, week[6]!.day, week[6]!.tokens, Math.round(week[6]!.ml), by.claude.tokens, by.codex.tokens, since], [7, "2026-03-04", 21_000, 45, 21_000, 0, "2026-03-04"]);
   const morning = water(new Date(2026, 2, 5, 0, 1).getTime()).week;
-  assert.deepEqual([morning[6]!.ml, morning[5]!.ml], [0, 23], "the glass is empty again after midnight");
+  assert.deepEqual([morning[6]!.tokens, morning[6]!.ml, morning[5]!.tokens], [0, 0, 21_000], "it starts at nothing again after midnight");
 });
 
 test("a new card goes behind the one it follows, and the rest stay where you put them", () => {
