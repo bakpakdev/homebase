@@ -55,17 +55,24 @@ function Glass({ part, ml, busy }) {
 
 const FLAME = "M62 18 C66 44 96 62 96 100 C96 126 80 142 60 142 C40 142 24 126 24 100 C24 84 31 74 37 60 C41 71 45 76 50 78 C47 56 51 36 62 18 Z";
 
-/** Burns higher the more tokens are used. Tokens fall in and it flares up whenever there are more than before. */
+/** Where the coins of the pile lie, in the order they are added. */
+const PILE = [[49, 133], [72, 134], [60, 114], [26, 134], [95, 133], [37, 115], [83, 115]];
+const Coin = ({ x, y, turn = 0 }) => html`<g class="coin" transform=${`translate(${x} ${y}) rotate(${turn})`}><circle r="12.5" /><circle class="inner" r="9" /><path d="M-4 -4 H4 M0 -4 V5" /></g>`;
+const Flame = ({ x, y, size, name = "" }) => html`<g transform=${`translate(${x - 60 * size} ${y - 142 * size}) scale(${size})`}><path class=${`flame ${name}`} d=${FLAME} /></g>`;
+
+/** A burning pile of tokens. It grows with what is used, and more coins fall in and flare up each time. */
 function Fire({ tokens, busy }) {
   const drops = useDrops(tokens);
   // Ten times as many tokens make one step: from small at 100 thousand to full at 100 million.
-  const size = tokens ? 0.5 + 0.5 * Math.min(1, Math.max(0, (Math.log10(tokens) - 5) / 3)) : 0;
-  return html`<svg class="fire" data-busy=${busy} data-out=${!tokens} viewBox="0 -24 120 172" aria-hidden="true">
-    <g class="logs"><rect x="22" y="134" width="76" height="9" rx="4.5" transform="rotate(7 60 138)" /><rect x="22" y="134" width="76" height="9" rx="4.5" transform="rotate(-7 60 138)" /></g>
-    <g class="size" style=${{ transform: `scale(${size})` }}><g key=${drops.at(-1) ?? 0} class=${drops.length ? "flare" : ""}>
-      <path class="flame" d=${FLAME} /><g transform="translate(18 42.6) scale(0.7)"><path class="flame mid" d=${FLAME} /></g><g transform="translate(35 82.4) scale(0.42)"><path class="flame core" d=${FLAME} /></g></g></g>
-    ${tokens > 0 && [[44, 0], [70, 1], [58, 2], [80, 3]].map(([x, at]) => html`<circle key=${x} class="ember" cx=${x} cy=${142 - size * 70} r=${2.4 - at * 0.3} style=${{ "--i": at }} />`)}
-    ${drops.map((key) => html`<g key=${key}>${[[42, 0], [60, 1], [76, 2]].map(([x, at]) => html`<rect key=${x} class="token" x=${x - 5} y="-22" width="10" height="10" rx="3" style=${{ "--i": at }} />`)}</g>`)}
+  const part = Math.min(1, Math.max(0, (Math.log10(tokens || 1) - 5) / 3));
+  const coins = PILE.slice(0, 2 + Math.round(part * 5));
+  return html`<svg class="fire" data-busy=${busy} viewBox="0 -24 120 172" aria-hidden="true">
+    ${tokens > 0 && html`<g class="size" style=${{ transform: `scale(${0.7 + 0.3 * part})` }}><g key=${drops.at(-1) ?? 0} class=${drops.length ? "flare" : ""}>
+      <${Flame} x=${60} y=${142} size=${1.08} /><${Flame} x=${60} y=${142} size=${0.8} name="mid" /><${Flame} x=${60} y=${142} size=${0.58} name="core" /></g></g>`}
+    ${coins.map(([x, y], at) => html`<${Coin} key=${x} x=${x} y=${y} turn=${(at * 37) % 50 - 25} />`)}
+    ${tokens > 0 && html`<${Flame} x=${38} y=${146} size=${0.3} /><${Flame} x=${38} y=${146} size=${0.17} name="core" /><${Flame} x=${84} y=${147} size=${0.36} name="mid" /><${Flame} x=${84} y=${147} size=${0.2} name="core" />
+      ${[[40, 0], [72, 1], [58, 2], [84, 3]].map(([x, at]) => html`<circle key=${x} class="ember" cx=${x} cy=${92 - part * 24} r=${2.4 - at * 0.3} style=${{ "--i": at }} />`)}`}
+    ${drops.map((key) => html`<g key=${key}>${[[36, 0], [62, 1], [84, 2]].map(([x, at]) => html`<g key=${x} class="token" style=${{ "--i": at }}><${Coin} x=${x} y=${-12} /></g>`)}</g>`)}
   </svg>`;
 }
 
