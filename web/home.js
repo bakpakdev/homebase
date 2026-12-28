@@ -11,9 +11,10 @@ import { Ask, Composer } from "/thread.js";
 import { useCount, useEntrance, Words } from "/motion.js";
 import { Trend } from "/proceeds.js";
 import { Month } from "/calendar.js";
+import { Water } from "/water.js";
 
 export const CARD_NAMES = {
-  brief: "Your day in short", attention: "Needs you", usage: "Usage and proceeds", day: "Schedule", threads: "Recent threads", team: "Your team",
+  brief: "Your day in short", attention: "Needs you", usage: "Usage and proceeds", day: "Schedule", water: "Water used today", threads: "Recent threads", team: "Your team",
   calendar: "Calendar", start: "New thread", projects: "Projects", claude: "Claude projects", files: "Files", computers: "Computers",
 };
 
@@ -214,7 +215,7 @@ const Files = ({ app }) => app.files.length
   : html`<p class="empty">Downloads from Claude and Codex land here</p>`;
 const CARDS = {
   brief: Brief, day: Day, attention: Attention, threads: Threads, team: Team, calendar: ({ app }) => html`<${Month} app=${app} small />`,
-  start: Start, usage: Squares, projects: Projects, claude: ClaudeProjects, files: Files, computers: Computers,
+  start: Start, usage: Squares, water: Water, projects: Projects, claude: ClaudeProjects, files: Files, computers: Computers,
 };
 const MORE = { threads: ["threads", "See all"], day: ["calendar", "Open calendar"], calendar: ["calendar", "See all"], files: ["files", "See all"] };
 /** These draw their own top line. */
@@ -235,7 +236,8 @@ export function Home({ app }) {
   const [arranging, setArranging] = useState(false);
   const [draft, setDraft] = useState(null);
   const [held, setHeld] = useState(null);
-  const cards = draft ?? section?.cards ?? (section ? usual(app) : app.settings.sections);
+  // The water is for everything you do, so only Home has it.
+  const cards = (draft ?? section?.cards ?? (section ? usual(app) : app.settings.sections)).filter((card) => !section || card.id !== "water");
   const now = useNow();
   const entrance = useEntrance();
   const greeting = now.getHours() < 5 ? "Good night" : now.getHours() < 12 ? "Good morning" : now.getHours() < 18 ? "Good afternoon" : "Good evening";

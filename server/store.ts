@@ -90,6 +90,7 @@ const CARDS: Card[] = (
     ["attention", 4, true],
     ["usage", 5, true],
     ["day", 7, true],
+    ["water", 12, true],
     ["team", 8, true],
     ["files", 4, true],
     ["threads", 7, false],
@@ -173,7 +174,13 @@ function cleanCards(list: Card[]): Card[] {
       const name = text(item.name, 40, "").trim();
       return { id: item.id, shown: item.shown !== false, width: [4, 5, 6, 7, 8, 12].includes(item.width) ? item.width : 6, ...(name && { name }) };
     });
-  return [...cards, ...CARDS.filter((card) => !cards.some((item) => item.id === card.id))];
+  // A card that is new since you arranged them goes behind the one it follows by default.
+  const missing = CARDS.filter((card) => !cards.some((item) => item.id === card.id));
+  for (const card of missing) {
+    const before = card.shown ? cards.findIndex((item) => item.id === CARDS[CARDS.indexOf(card) - 1]?.id) : -1;
+    cards.splice(before < 0 ? cards.length : before + 1, 0, { ...card });
+  }
+  return cards;
 }
 const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 

@@ -5,6 +5,7 @@ import { Home } from "/home.js";
 import { Opening, Tips } from "/motion.js";
 import { ProceedsView } from "/proceeds.js";
 import { UpdatesPopup } from "/updates.js";
+import { WaterPopup } from "/water.js";
 import { NewThread, ThreadList, ThreadView } from "/thread.js";
 import { CalendarView } from "/calendar.js";
 import { ProjectView } from "/project.js";
@@ -225,6 +226,7 @@ function Shell({ onSignOut }) {
       ${(popup === "setup" || popup?.setup) && html`<${Setup} app=${app} start=${popup.setup} onClose=${() => setPopup(null)} />`}
       ${(popup === "section" || popup?.section) && html`<${SectionPopup} app=${app} id=${popup.section} onClose=${() => setPopup(null)} />`}
       ${popup === "updates" && html`<${UpdatesPopup} app=${app} onClose=${() => setPopup(null)} />`}
+      ${popup === "water" && html`<${WaterPopup} onClose=${() => setPopup(null)} />`}
       ${popup === "find" && html`<${Finder} app=${app} onClose=${() => setPopup(null)} />`}
       ${(popup === "customize" || popup?.customize) && html`<${Customize} app=${app} at=${popup.customize} onClose=${() => setPopup(null)} onSignOut=${onSignOut} />`}
       ${popup?.event && html`<${EventPopup} event=${popup.event} onClose=${() => setPopup(null)} />`}

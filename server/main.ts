@@ -26,6 +26,7 @@ import { placeHelpers, readSubagents } from "./subagents.ts";
 import { readMade } from "./team.ts";
 import { findAll, findThread, readThreads } from "./threads.ts";
 import { findTool } from "./tools.ts";
+import { addWater, readWater, saveWater, water, waterThreads } from "./water.ts";
 import { UserError, type Answer, type CalendarEvent, type Made, type Mail, type Mode, type OnlineHelper, type Period, type Proceeds, type Provider, type Sale, type Subagent, type Thread } from "./types.ts";
 
 const PORT = Number(process.env.HOMEBASE_PORT) || 4777;
@@ -373,6 +374,9 @@ const api: Record<string, Handler> = {
     }
     return { items, state: run?.state ?? "idle", request: run?.requests[0]?.request ?? null };
   },
+  "GET /api/water": async () => water(),
+  /** For your other computers. Only the ids of threads and their numbers. */
+  "GET /api/water/threads": async () => waterThreads(),
   "GET /api/subagents": async () => ({ items: helpers, made, online }),
   "GET /api/subagent": async (_request, url) => {
     const helper = helpers.find((item) => item.id === url.searchParams.get("id"));
@@ -689,6 +693,18 @@ every(60_000, async () => {
   emit({ type: "board" });
 });
 every(20_000, lookOnline);
+every(3000, async () => {
+  if (await readWater(await findAll())) emit({ type: "water" });
+  saveWater();
+});
+every(60_000, async () => {
+  for (const peer of config.peers) {
+    if (!peerState(peer.id)) continue;
+    // A computer with an older Homebase does not know this yet.
+    const theirs = await callPeer(peer, "/api/water/threads").then((answer) => answer.json()).catch(() => null);
+    if (theirs && addWater(theirs)) emit({ type: "water" });
+  }
+});
 // On its own, because Claude can take a minute.
 every(5000, readMailNow);
 watch(WEB, { recursive: true }, () => emit({ type: "reload" }));
