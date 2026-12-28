@@ -442,17 +442,16 @@ details > summary { width: fit-content; padding: 4px 0; color: var(--soft); curs
 }
 
 /* The glass that fills up as you use Claude and Codex */
-.water { --sea: #3d9fd6; display: grid; grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1.2fr); gap: 24px 32px; align-items: center; }
-.glass { width: 120px; overflow: visible; } .glass .back { fill: var(--press); } .glass .rim { fill: none; stroke: color-mix(in oklab, var(--text), transparent 72%); stroke-width: 2.5; stroke-linejoin: round; } .glass .shine { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; opacity: 0.4; }
+.home .card[data-card="water"] { padding: 0; } [data-arranging="true"] .card[data-card="water"] { padding: 20px 24px; }
+.water, .week-water { --sea: #3d9fd6; } .water { flex: 1; display: grid; place-content: center; justify-items: center; gap: 4px; width: 100%; padding: 20px 16px; border: 0; border-radius: 24px; background: none; color: inherit; font: inherit; text-align: center; cursor: pointer; transition: background-color 160ms var(--ease); } .water:hover { background: var(--hover); }
+.water strong { margin-top: 12px; font-size: 2em; font-weight: 400; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.glass { width: 104px; overflow: visible; } .glass .back { fill: var(--press); } .glass .rim { fill: none; stroke: color-mix(in oklab, var(--text), transparent 72%); stroke-width: 2.5; stroke-linejoin: round; } .glass .shine { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; opacity: 0.4; }
 .level { transition: transform 1600ms var(--ease); } .wave { fill: var(--sea); opacity: 0.85; animation: drift 5s linear infinite; } .wave.far { opacity: 0.45; animation-duration: 8s; animation-direction: reverse; } [data-busy="true"] .wave { animation-duration: 2.4s; } [data-busy="true"] .wave.far { animation-duration: 3.6s; }
 .bubble { fill: #fff; opacity: 0; } [data-busy="true"] .bubble { animation: bubble 2.6s ease-in calc(var(--i) * 800ms) infinite; }
 .drop { fill: var(--sea); opacity: 0; animation: plop 620ms cubic-bezier(0.5, 0, 0.9, 0.5); } .ring { fill: none; stroke: #fff; stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; animation: ring 900ms var(--ease) 560ms; }
-.water .words { display: grid; justify-items: start; gap: 4px; } .water .words strong { font-size: 2.6em; font-weight: 400; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; } .water .words .button { margin-top: 12px; }
 .week-water { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; } .week-water li { display: grid; justify-items: center; gap: 8px; } .week-water span { display: flex; align-items: flex-end; width: 100%; max-width: 40px; height: 88px; overflow: hidden; border-radius: 4px 4px 10px 10px; background: var(--press); }
 .week-water i { width: 100%; background: var(--sea); opacity: 0.5; transition: height 1200ms var(--ease); } .week-water [data-today="true"] i { opacity: 0.9; } .week-water [data-today="true"] small { color: var(--text); font-weight: 500; }
 .about-water { display: grid; gap: 12px; color: var(--soft); } .about-water a { color: var(--ink); text-decoration: underline; }
-@container water (max-width: 620px) { .water { grid-template-columns: 96px minmax(0, 1fr); gap: 20px; } .glass { width: 96px; } .week-water { grid-column: 1 / -1; } .week-water span { height: 56px; } }
-.content:has(> .water) { container: water / inline-size; }
 @keyframes drift { to { transform: translateX(60px); } }
 @keyframes bubble { 0% { opacity: 0; transform: translateY(20px); } 30% { opacity: 0.7; } 100% { opacity: 0; transform: translateY(-62px); } }
 @keyframes plop { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 1; transform: translateY(var(--to)); } }

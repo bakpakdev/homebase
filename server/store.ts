@@ -90,8 +90,8 @@ const CARDS: Card[] = (
     ["attention", 4, true],
     ["usage", 5, true],
     ["day", 7, true],
-    ["water", 12, true],
-    ["team", 8, true],
+    ["water", 3, true],
+    ["team", 5, true],
     ["files", 4, true],
     ["threads", 7, false],
     ["projects", 4, false],
@@ -172,7 +172,7 @@ function cleanCards(list: Card[]): Card[] {
     .filter((item, at, all) => CARDS.some((card) => card.id === item?.id) && all.findIndex((x) => x?.id === item.id) === at)
     .map((item) => {
       const name = text(item.name, 40, "").trim();
-      return { id: item.id, shown: item.shown !== false, width: [4, 5, 6, 7, 8, 12].includes(item.width) ? item.width : 6, ...(name && { name }) };
+      return { id: item.id, shown: item.shown !== false, width: [3, 4, 5, 6, 7, 8, 12].includes(item.width) ? item.width : 6, ...(name && { name }) };
     });
   // A card that is new since you arranged them goes behind the one it follows by default.
   const missing = CARDS.filter((card) => !cards.some((item) => item.id === card.id));
@@ -256,6 +256,9 @@ if (stored.home === 2)
   // Home lost its lists of threads and projects. Everything else stays where you put it.
   stored.sections = stored.sections?.map((card) => (["threads", "projects", "claude"].includes(card.id) ? { ...card, shown: false } : card.id === "team" && card.width === 5 ? { ...card, width: 8 } : card));
 else if (stored.home !== HOME) delete stored.sections;
+// The glass of water is new, so the team makes room for it.
+if (stored.sections && !stored.sections.some((card) => card.id === "water"))
+  stored.sections = stored.sections.map((card) => (card.id === "team" && card.width === 8 ? { ...card, width: 5 } : card));
 // The version before this one may have dropped a new setting from the other computer. A little older, it is fetched again.
 if (stored.updatedAt && (stored.format ?? 0) < FORMAT) stored.updatedAt -= 1;
 export let settings: Settings = cleanSettings(stored, defaults);

@@ -225,7 +225,7 @@ test("accounts: the right password works, wrong ones run out", async () => {
 
 test("settings keep only known values", () => {
   const next = store.cleanSettings(
-    { accent: "red;}", size: 900, pins: [{ name: "x", url: "https://evil.example" }], sections: [{ id: "usage", shown: false, width: 3 }] },
+    { accent: "red;}", size: 900, pins: [{ name: "x", url: "https://evil.example" }], sections: [{ id: "usage", shown: false, width: 2 }] },
     store.settings,
   );
   assert.equal(next.accent, store.settings.accent);
@@ -490,6 +490,8 @@ test("a thread that is on two computers counts once", () => {
   assert.equal(mergeWater({ "claude:one": { "2026-03-04": 20 } }), true);
   const { week, by, since } = water(new Date(2026, 2, 4, 12).getTime());
   assert.deepEqual([week.length, week[6]!.day, week[6]!.ml, by.claude, by.codex, since], [7, "2026-03-04", 23, 23, 0, "2026-03-04"]);
+  const morning = water(new Date(2026, 2, 5, 0, 1).getTime()).week;
+  assert.deepEqual([morning[6]!.ml, morning[5]!.ml], [0, 23], "the glass is empty again after midnight");
 });
 
 test("a new card goes behind the one it follows, and the rest stay where you put them", () => {

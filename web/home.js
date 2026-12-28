@@ -14,7 +14,7 @@ import { Month } from "/calendar.js";
 import { Water } from "/water.js";
 
 export const CARD_NAMES = {
-  brief: "Your day in short", attention: "Needs you", usage: "Usage and proceeds", day: "Schedule", water: "Water used today", threads: "Recent threads", team: "Your team",
+  brief: "Your day in short", attention: "Needs you", usage: "Usage and proceeds", day: "Schedule", water: "Water", threads: "Recent threads", team: "Your team",
   calendar: "Calendar", start: "New thread", projects: "Projects", claude: "Claude projects", files: "Files", computers: "Computers",
 };
 
@@ -219,13 +219,15 @@ const CARDS = {
 };
 const MORE = { threads: ["threads", "See all"], day: ["calendar", "Open calendar"], calendar: ["calendar", "See all"], files: ["files", "See all"] };
 /** These draw their own top line. */
-const OWN_HEAD = ["brief", "usage"];
-const WIDTH_NAMES = { 4: "Small", 5: "Medium", 6: "Half", 7: "Wide", 8: "Large", 12: "Full" };
+const OWN_HEAD = ["brief", "usage", "water"];
+const WIDTH_NAMES = { 3: "Square", 4: "Small", 5: "Medium", 6: "Half", 7: "Wide", 8: "Large", 12: "Full" };
 
 /** A section starts as Home, plus its own threads and Claude projects at the top of what follows. */
 const usual = ({ settings, pins }) => {
   const own = (card) => card.id === "threads" || (card.id === "claude" && pins.length > 0);
-  const [mine, rest] = [settings.sections.filter(own), settings.sections.filter((card) => !own(card))];
+  const [mine, rest] = [settings.sections.filter(own), settings.sections.filter((card) => !own(card))
+    // Without the water next to it, the team has more room.
+    .map((card) => (card.id === "team" && card.width === 5 ? { ...card, width: 8 } : card))];
   const at = rest.findIndex((card) => card.id === "team");
   return rest.toSpliced(at < 0 ? rest.length : at, 0, ...mine.map((card) => ({ ...card, shown: true, width: card.id === "threads" ? (mine.length > 1 ? 8 : 12) : 4 })));
 };

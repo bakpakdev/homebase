@@ -1,5 +1,5 @@
 // The glass on Home: about how much water your threads with Claude and Codex used today.
-import { api, Button, html, Popup, useEffect, useRef, useState } from "/ui.js";
+import { api, html, Popup, useEffect, useRef, useState } from "/ui.js";
 import { useEvents } from "/app.js";
 import { useCount } from "/motion.js";
 
@@ -52,16 +52,16 @@ export function Water({ app }) {
   const shown = useCount(today);
   if (!data) return html`<p class="empty">Filling the glass</p>`;
   const full = Math.floor(today / GLASS);
-  const most = Math.max(GLASS / 4, ...data.week.map((day) => day.ml));
   const busy = app.allThreads.some((thread) => thread.state === "working");
-  return html`<div class="water">
-    <${Glass} part=${today / GLASS - full} ml=${today} busy=${busy} />
-    <div class="words"><strong>${amount(shown)}</strong>
-      <p>${data.counting ? "Counting your earlier threads" : !today ? "The glass fills up when you use Claude or Codex" : full ? `${full === 1 ? "1 full glass" : `${full} full glasses`} today, and filling the next` : `${Math.max(1, Math.round((today / GLASS) * 100))}% of a glass today`}</p>
-      <${Button} onClick=${() => app.popup("water")}>How it is counted<//></div>
-    <ol class="week-water" aria-label="The last 7 days">${data.week.map(({ day, ml }, at) => html`
-      <li key=${day} data-today=${at === 6} data-tip=${`${dayName(day, "long")}\n${amount(ml)}`}><span><i style=${{ height: `${(ml / most) * 100}%`, "--i": at }}></i></span><small>${dayName(day, "short")}</small></li>`)}</ol>
-  </div>`;
+  const said = data.counting ? "Counting your earlier threads" : full ? `${full === 1 ? "1 full glass" : `${full} full glasses`} today` : "Water used today";
+  return html`<button type="button" class="water" aria-label=${`${amount(today)} of water used today. See more`} onClick=${() => app.popup("water")}>
+    <${Glass} part=${today / GLASS - full} ml=${today} busy=${busy} /><strong>${amount(shown)}</strong><small>${said}</small></button>`;
+}
+
+function Week({ week }) {
+  const most = Math.max(GLASS / 4, ...week.map((day) => day.ml));
+  return html`<ol class="week-water" aria-label="The last 7 days">${week.map(({ day, ml }, at) => html`
+    <li key=${day} data-today=${at === 6} data-tip=${`${dayName(day, "long")}\n${amount(ml)}`}><span><i style=${{ height: `${(ml / most) * 100}%` }}></i></span><small>${dayName(day, "short")}</small></li>`)}</ol>`;
 }
 
 export function WaterPopup({ onClose }) {
@@ -69,7 +69,7 @@ export function WaterPopup({ onClose }) {
   const row = (name, ml) => html`<li class="row"><span class="title">${name}</span><small>${amount(ml)}</small></li>`;
   const link = (url, text) => html`<a href=${url} target="_blank" rel="noopener">${text}</a>`;
   return html`<${Popup} title="Your water" onClose=${onClose}>
-    ${data && html`<ul class="rows">
+    ${data && html`<${Week} week=${data.week} /><ul class="rows">
       ${row("Today", data.week.at(-1).ml)}${row("Last 7 days", data.week.reduce((sum, day) => sum + day.ml, 0))}
       ${row("Claude, all days", data.by.claude)}${row("Codex, all days", data.by.codex)}</ul>
       ${data.since && html`<p class="muted">Counted since ${new Date(`${data.since}T12:00`).toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" })}</p>`}`}
