@@ -442,12 +442,17 @@ details > summary { width: fit-content; padding: 4px 0; color: var(--soft); curs
 }
 
 /* The glass that fills up as you use Claude and Codex */
-.home .card[data-card="water"] { padding: 0; } [data-arranging="true"] .card[data-card="water"] { padding: 20px 24px; }
+.home .card[data-card="water"] { padding: 0; } [data-arranging="true"] .card[data-card="water"] { padding: 20px 24px; } .card[data-card="water"] > header { flex-wrap: wrap; }
 .water, .week-water { --sea: #3d9fd6; } .water { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; gap: 4px; width: 100%; padding: 20px 16px; border: 0; border-radius: 24px; background: none; color: inherit; font: inherit; text-align: center; cursor: pointer; transition: background-color 160ms var(--ease); } .water:hover { background: var(--hover); }
-.water strong { display: block; font-size: 1.6em; font-weight: 400; line-height: 1.2; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; } .water .used-today { margin-top: 12px; }
-.pair-of { display: grid; grid-template-columns: 1fr 1fr; width: 100%; margin-top: 4px; } .pair-of > span { padding: 0 12px; } .pair-of > span + span { border-left: 1px solid var(--edge); } .pair-of small { display: block; }
+.water strong { display: block; font-size: 1.6em; font-weight: 400; line-height: 1.2; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; } .water .used-today { margin-top: 8px; }
+.pair-of { display: grid; grid-template-columns: 1fr 1fr; width: 100%; margin-top: 4px; } .pair-of > span { min-width: 0; padding: 0 8px; } .pair-of small { display: block; }
+.fire { overflow: visible; } .logs { fill: color-mix(in oklab, #7a5236, var(--text) 12%); } .size { transform-origin: 60px 142px; transition: transform 1200ms var(--ease); }
+.flame { fill: #e8622c; transform-origin: 60px 142px; animation: flicker 1.5s ease-in-out infinite alternate; } .flame.mid { fill: #f7992f; animation-duration: 1.1s; animation-delay: -400ms; } .flame.core { fill: #ffd766; animation-duration: 800ms; animation-delay: -200ms; } [data-busy="true"] .flame { animation-duration: 640ms; } [data-busy="true"] .flame.mid { animation-duration: 480ms; }
+.ember { fill: #f7992f; opacity: 0; animation: ember 3s ease-out calc(var(--i) * 740ms) infinite; } [data-busy="true"] .ember { animation-duration: 1.5s; animation-delay: calc(var(--i) * 370ms); }
+.token { fill: #f7b23b; opacity: 0; transform-box: fill-box; transform-origin: center; animation: burn 700ms cubic-bezier(0.5, 0, 0.9, 0.5) calc(var(--i) * 110ms); } .flare { transform-origin: 60px 142px; animation: flare 1100ms var(--ease) 520ms; }
 .sums small:last-child { width: 104px; text-align: right; }
-.glass { width: 104px; overflow: visible; } .glass .back { fill: var(--press); } .glass .rim { fill: none; stroke: color-mix(in oklab, var(--text), transparent 72%); stroke-width: 2.5; stroke-linejoin: round; } .glass .shine { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; opacity: 0.4; }
+.glass, .fire { display: block; width: 88px; max-width: 100%; margin: 0 auto 12px; }
+.glass { overflow: visible; } .glass .back { fill: var(--press); } .glass .rim { fill: none; stroke: color-mix(in oklab, var(--text), transparent 72%); stroke-width: 2.5; stroke-linejoin: round; } .glass .shine { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; opacity: 0.4; }
 .level { transition: transform 1600ms var(--ease); } .wave { fill: var(--sea); opacity: 0.85; animation: drift 5s linear infinite; } .wave.far { opacity: 0.45; animation-duration: 8s; animation-direction: reverse; } [data-busy="true"] .wave { animation-duration: 2.4s; } [data-busy="true"] .wave.far { animation-duration: 3.6s; }
 .bubble { fill: #fff; opacity: 0; } [data-busy="true"] .bubble { animation: bubble 2.6s ease-in calc(var(--i) * 800ms) infinite; }
 .drop { fill: var(--sea); opacity: 0; animation: plop 620ms cubic-bezier(0.5, 0, 0.9, 0.5); } .ring { fill: none; stroke: #fff; stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; animation: ring 900ms var(--ease) 560ms; }
@@ -457,6 +462,10 @@ details > summary { width: fit-content; padding: 4px 0; color: var(--soft); curs
 @keyframes drift { to { transform: translateX(60px); } }
 @keyframes bubble { 0% { opacity: 0; transform: translateY(20px); } 30% { opacity: 0.7; } 100% { opacity: 0; transform: translateY(-62px); } }
 @keyframes plop { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 1; transform: translateY(var(--to)); } }
+@keyframes flicker { 0% { transform: scale(1, 0.95) skewX(-2deg); } 35% { transform: scale(0.96, 1.03) skewX(2.5deg); } 70% { transform: scale(1.03, 0.97) skewX(-1deg); } 100% { transform: scale(0.97, 1.05) skewX(1.5deg); } }
+@keyframes ember { 0% { opacity: 0; transform: none; } 20% { opacity: 0.9; } 100% { opacity: 0; transform: translate(calc((var(--i) - 1.5) * 7px), -56px); } }
+@keyframes burn { 0% { opacity: 0; } 15% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(120px) rotate(200deg) scale(0.3); } }
+@keyframes flare { 25% { transform: scale(1.12, 1.3); } }
 @keyframes ring { from { opacity: 0.9; transform: scale(0.1); } to { opacity: 0; transform: scale(1.6); } }
 
 /* A screen can be narrow while the window is wide */

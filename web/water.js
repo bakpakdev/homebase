@@ -1,4 +1,4 @@
-// The glass on Home: about how much water your threads with Claude and Codex used today, and how many tokens.
+// The glass and the fire on Home: about how much water your threads with Claude and Codex used today, and how many tokens.
 import { api, html, Popup, useEffect, useRef, useState } from "/ui.js";
 import { useEvents } from "/app.js";
 import { useCount } from "/motion.js";
@@ -26,14 +26,20 @@ function useWater() {
 const TUMBLER = "M12 6 H108 L98 134 Q97 144 87 144 H33 Q23 144 22 134 Z";
 const WAVE = "M-120 0 Q-105 -5 -90 0 T-60 0 T-30 0 T0 0 T30 0 T60 0 T90 0 T120 0 T150 0 T180 0 T210 0 T240 0 V150 H-120 Z";
 
+/** The last few times that a number went up, so something can fall in for each. */
+function useDrops(value) {
+  const [drops, setDrops] = useState([]);
+  const before = useRef(value);
+  useEffect(() => {
+    if (value > before.current) setDrops((old) => [...old.slice(-2), value]);
+    before.current = value;
+  }, [value]);
+  return drops;
+}
+
 /** Fills up with the part of a glass that is used. A drop falls in whenever it is more than before. */
 function Glass({ part, ml, busy }) {
-  const [drops, setDrops] = useState([]);
-  const before = useRef(ml);
-  useEffect(() => {
-    if (ml > before.current) setDrops((old) => [...old.slice(-2), ml]);
-    before.current = ml;
-  }, [ml]);
+  const drops = useDrops(ml);
   const top = 138 - part * 120;
   return html`<svg class="glass" data-busy=${busy} viewBox="0 -24 120 172" aria-hidden="true">
     <defs><clipPath id="tumbler"><path d=${TUMBLER} /></clipPath></defs>
@@ -47,6 +53,22 @@ function Glass({ part, ml, busy }) {
   </svg>`;
 }
 
+const FLAME = "M62 18 C66 44 96 62 96 100 C96 126 80 142 60 142 C40 142 24 126 24 100 C24 84 31 74 37 60 C41 71 45 76 50 78 C47 56 51 36 62 18 Z";
+
+/** Burns higher the more tokens are used. Tokens fall in and it flares up whenever there are more than before. */
+function Fire({ tokens, busy }) {
+  const drops = useDrops(tokens);
+  // Ten times as many tokens make one step: from small at 100 thousand to full at 100 million.
+  const size = tokens ? 0.5 + 0.5 * Math.min(1, Math.max(0, (Math.log10(tokens) - 5) / 3)) : 0;
+  return html`<svg class="fire" data-busy=${busy} data-out=${!tokens} viewBox="0 -24 120 172" aria-hidden="true">
+    <g class="logs"><rect x="22" y="134" width="76" height="9" rx="4.5" transform="rotate(7 60 138)" /><rect x="22" y="134" width="76" height="9" rx="4.5" transform="rotate(-7 60 138)" /></g>
+    <g class="size" style=${{ transform: `scale(${size})` }}><g key=${drops.at(-1) ?? 0} class=${drops.length ? "flare" : ""}>
+      <path class="flame" d=${FLAME} /><g transform="translate(18 42.6) scale(0.7)"><path class="flame mid" d=${FLAME} /></g><g transform="translate(35 82.4) scale(0.42)"><path class="flame core" d=${FLAME} /></g></g></g>
+    ${tokens > 0 && [[44, 0], [70, 1], [58, 2], [80, 3]].map(([x, at]) => html`<circle key=${x} class="ember" cx=${x} cy=${142 - size * 70} r=${2.4 - at * 0.3} style=${{ "--i": at }} />`)}
+    ${drops.map((key) => html`<g key=${key}>${[[42, 0], [60, 1], [76, 2]].map(([x, at]) => html`<rect key=${x} class="token" x=${x - 5} y="-22" width="10" height="10" rx="3" style=${{ "--i": at }} />`)}</g>`)}
+  </svg>`;
+}
+
 export function Water({ app }) {
   const data = useWater();
   const today = data?.week.at(-1).ml ?? 0;
@@ -57,8 +79,9 @@ export function Water({ app }) {
   const busy = app.allThreads.some((thread) => thread.state === "working");
   const said = data.counting ? "Counting" : full ? full === 1 ? "1 full glass" : `${full} full glasses` : "of water";
   return html`<button type="button" class="water" aria-label=${`${amount(today)} of water and ${short.format(data.week.at(-1).tokens)} tokens today. See more`} onClick=${() => app.popup("water")}>
-    <${Glass} part=${today / GLASS - full} ml=${today} busy=${busy} /><small class="used-today">Used today</small>
-    <span class="pair-of"><span><strong>${amount(shown)}</strong><small>${said}</small></span><span><strong>${short.format(tokens)}</strong><small>tokens burned</small></span></span></button>`;
+    <span class="pair-of"><span><${Glass} part=${today / GLASS - full} ml=${today} busy=${busy} /><strong>${amount(shown)}</strong><small>${said}</small></span>
+      <span><${Fire} tokens=${data.week.at(-1).tokens} busy=${busy} /><strong>${short.format(tokens)}</strong><small>tokens burned</small></span></span>
+    <small class="used-today">Used today</small></button>`;
 }
 
 function Week({ week }) {

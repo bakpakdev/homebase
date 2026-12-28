@@ -18,7 +18,7 @@ One place for Claude and Codex on all your computers. Your threads, projects, fi
 - **See more**: everything new for all your sections and apps in one list.
 - **Important emails**: turn it on for a section, and its top card says who wrote back and what they want, next to your next meetings. Claude looks through the Gmail connected to your Claude account every half hour. It can only read.
 - **Proceeds**: how your apps are doing at a glance, and what they earned, from [Superwall](https://superwall.com), on a page with a chart, each app and the latest sales. Sign in with Superwall in your browser, or use a key. Homebase only reads.
-- **Home**: cards you can drag, resize, rename and hide. One is a glass of water that fills up as you use Claude and Codex, with a rough estimate of what your threads used today and how many tokens they burned. Change the name, colors, font and text size.
+- **Home**: cards you can drag, resize, rename and hide. One has a glass of water that fills up and a fire that burns as you use Claude and Codex, with a rough estimate of what your threads used today and how many tokens they burned. Change the name, colors, font and text size.
 - **Change this app**: tell Claude what you want different, and it edits the app's own code.
 
 ## Start it
