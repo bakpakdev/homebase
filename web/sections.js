@@ -209,7 +209,7 @@ const EngineDisc = ({ id, name }) => html`<span class="disc big" data-provider=$
 export function Chooser({ app, tabs, onPick, beside }) {
   const { section } = app;
   const pick = (hash) => onPick(another(tabs.list, hash));
-  const pages = [...(section ? ownTabs(section, earnersOf(section, app.me.proceeds.periods?.month.apps ?? []).length > 0) : [["#/home", "Home", "home"], ["#/calendar", "Calendar", "calendar"], ["#/files", "Files", "file"]]), ["#/threads", "Threads", "chat"]].slice(beside ? 0 : -1);
+  const pages = [...(section ? ownTabs(section, earnersOf(section, app.me.proceeds.periods?.month.apps ?? []).length > 0) : [["#/home", "Home", "home"], ["#/calendar", "Calendar", "calendar"], ["#/files", "Files", "file"]]), ["#/threads/all", "Threads", "chat"]].slice(beside ? 0 : -1);
   const tile = ([hash, name, icon, about], at) => html`<button type="button" class="tile" key=${hash} style=${{ "--i": at }} onClick=${() => onPick(hash)}>
       <span class="disc big" data-provider="home"><${Icon} name=${icon} size=${18} /></span><span><strong>${name}</strong>${about && html`<small>${about}</small>`}</span></button>`;
   const more = app.pins.filter((pin) => pin.url !== section?.pins[0]);

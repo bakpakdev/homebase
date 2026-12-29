@@ -198,7 +198,7 @@ export function openTab(tabs, hash, { groups, threads, id }) {
     return at([...tabs.list.filter((item) => !old.includes(item) || kept.includes(item)), tab], id);
   }
   // An empty new tab turns into whatever is opened from it.
-  const empty = tabs.list.findIndex((item) => item.id === tabs.at && ["#/new", "#/open"].includes(item.hash));
+  const empty = tabs.list.findIndex((item) => item.id === tabs.at && ["#/new", "#/threads", "#/open"].includes(item.hash));
   return at(empty < 0 ? [...tabs.list, tab] : tabs.list.with(empty, tab), id);
 }
 

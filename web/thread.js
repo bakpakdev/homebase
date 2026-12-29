@@ -256,7 +256,8 @@ export const MemoryFiles = ({ files }) => files.length
 export const NewThread = ({ app, project, provider }) => {
   const own = project === "app";
   const recent = app.threads.filter((thread) => !app.section || app.section.projects.includes(thread.project.key)).slice(0, 6);
-  return html`<main class="page narrow center"><${PageHead} app=${app} title=${own ? "Change this app" : "New thread"} />
+  return html`<main class="page narrow center"><${PageHead} app=${app} title=${own ? "Change this app" : "New thread"}>
+      ${!own && html`<${Button} icon="chat" onClick=${() => go("threads", "all")}>View all threads<//>`}<//>
     ${own && html`<p class="muted">Say what you want different. Claude edits the app's own files, and this window updates by itself. Press Restart in Customize after bigger changes</p>`}
     <${Composer} app=${own ? withApp(app) : app} fresh project=${own ? "app" : project || undefined} provider=${provider}
       onSent=${(host, id, who) => go("thread", host, id, who)} />
@@ -288,7 +289,7 @@ export function ThreadList({ app }) {
   groups.push(["Today", rest.filter((t) => day(t.lastActivityAt) === today)], ["Yesterday", rest.filter((t) => day(t.lastActivityAt) === yesterday)],
     ["Earlier", rest.filter((t) => ![today, yesterday].includes(day(t.lastActivityAt)))]);
   return html`<main class="page">
-    <${PageHead} app=${app} title="Threads"><${Button} primary icon="plus" onClick=${() => go("new")}>New thread<//><//>
+    <${PageHead} app=${app} title="Threads"><${Button} primary icon="plus" onClick=${() => go("threads")}>New thread<//><//>
     <div class="filters"><input type="search" placeholder="Search" aria-label="Search threads" value=${find} onInput=${(event) => setFind(event.target.value)} />
       <div class="switch" role="group" aria-label="Show">${[["all", "All"], ["claude", "Claude"], ["codex", "Codex"]].map(([id, label]) => html`
         <button type="button" key=${id} aria-pressed=${who === id} onClick=${() => setWho(id)}>${label}</button>`)}</div></div>

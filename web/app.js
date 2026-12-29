@@ -243,7 +243,8 @@ function Shell({ onSignOut }) {
 function Screen({ app, view, tab, place: { name, args } }) {
   if (name === "thread") return html`<${ThreadView} key=${args[1]} app=${app} host=${args[0]} id=${args[1]} provider=${args[2]} thread=${app.allThreads.find((item) => item.id === args[1]) ?? null} />`;
   if (name === "new") return html`<${NewThread} key=${args.join()} app=${app} project=${args[0]} provider=${args[1]} />`;
-  if (name === "threads") return html`<${ThreadList} app=${view} />`;
+  // Threads opens on a new one, and the list is a button away.
+  if (name === "threads") return args[0] === "all" ? html`<${ThreadList} app=${view} />` : html`<${NewThread} app=${app} />`;
   if (name === "subagents") return app.section ? html`<${SubagentsView} app=${view} />` : html`<${WhichProject} app=${app} />`;
   if (name === "terminal") return RUNS[args[0]] ? html`<${TerminalTab} key=${tab} app=${view} run=${args[0]} tab=${tab} />` : html`<${TerminalView} app=${view} />`;
   if (name === "calendar") return html`<${CalendarView} app=${view} />`;
