@@ -142,7 +142,7 @@ export function ProceedsView({ app }) {
       ${focus && html`<${Button} icon="back" onClick=${() => setOnly(null)}>All apps<//>`}
       <div class="switch" role="group" aria-label="Period">${Object.entries(PERIODS).map(([id, [name]]) => html`<button type="button" key=${id} aria-pressed=${period === id} onClick=${() => setPeriod(id)}>${name}</button>`)}</div>
       ${app.me.proceeds.superwall && html`<a class="button" href="https://superwall.com/dashboard" target="_blank" rel="noopener"><${Icon} name="arrow" /><span>Superwall</span></a>`}<//>
-    ${message && html`<p class="problem">${message}</p>`}
+    ${message && html`<p class="problem">${message}. You are seeing the numbers from ${new Date(all.at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}${message.startsWith("Could not reach") ? ", and Homebase keeps trying" : ""}</p>`}
     <div class="grid" key=${only}>
       <section class="card sum" style=${{ "--width": 5 }}>
         <div><small>${title}</small><strong class="big">${html`<${Total} value=${now.total} />`}</strong><small>${dollars(now.before)} in the ${span} before</small></div>

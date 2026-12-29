@@ -397,8 +397,13 @@ test("proceeds are added up over every app, and a wrong key is explained", async
   const stat = (total: number, days: number[]) => [{ key: "newUsers", value: { value: 9 } }, { key: "grossProceeds", value: { value: total }, previous_value: { value: 1 }, trend: days.map((value) => ({ value })) }];
   const base = { computed_at: 1000, params: { from: "2026-12-01T00:00:00" } };
   let status = 200;
+  let dropped = false;
   const asked: string[] = [];
   globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (!dropped) {
+      dropped = true;
+      throw new TypeError("fetch failed");
+    }
     asked.push(url);
     assert.equal((init.headers as Record<string, string>).authorization, "Bearer sk_test");
     const answer = url.includes("/projects?") ? { data: [{ id: "1", name: "Small", organization_id: 7, applications: [{ id: "11" }] }, { id: "2", name: "Big", organization_id: 7 }] }

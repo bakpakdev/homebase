@@ -36,11 +36,13 @@ interface Transaction {
 }
 
 async function ask<T>(key: string, address: string): Promise<T> {
-  const response = await fetch(`https://api.superwall.com/v2/${address}`, {
+  const send = () => fetch(`https://api.superwall.com/v2/${address}`, {
     headers: { authorization: `Bearer ${key}` },
     redirect: "error",
     signal: AbortSignal.timeout(30_000),
   });
+  // One dropped connection, as when a laptop wakes up, is not worth a message.
+  const response = await send().catch(() => new Promise((next) => setTimeout(next, 1000)).then(send));
   if (response.status === 401) throw new SuperwallError("Superwall did not accept that. Sign in again, or check the key");
   if (response.status === 403) throw new SuperwallError("Superwall did not allow reading Projects and Applications");
   if (!response.ok) throw new SuperwallError(`Superwall answered with ${response.status}`);

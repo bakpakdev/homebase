@@ -103,6 +103,8 @@ async function readProceeds(): Promise<void> {
   ]);
   if (from !== proceedsFor) return;
   const message = problems.join(". ") || null;
+  // A connection that dropped is usually back soon, so the next look does not wait five minutes.
+  if (problems.some((problem) => problem.startsWith("Could not reach"))) proceedsAt = 0;
   // After a failure the last full numbers are better than a part of them.
   const next = message && proceeds.periods ? proceeds : { ...(together(parts.flat()) ?? { periods: null, activity: [] }) };
   proceeds = { status: message ? "error" : "ok", message, periods: next.periods, activity: next.activity };
