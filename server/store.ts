@@ -113,7 +113,7 @@ const CARDS: Card[] = (
 /** Raise this when the cards change so much that a saved arrangement no longer fits. */
 const HOME = 3;
 /** Raise this when there is a new kind of setting. */
-const FORMAT = 3;
+const FORMAT = 4;
 
 const defaults: Settings = {
   updatedAt: 0,
@@ -190,6 +190,16 @@ function cleanCards(list: Card[]): Card[] {
   // A widget that is new since you arranged them waits under "Add widgets", so your own Home stays as it is.
   for (const card of CARDS) if (!cards.some((item) => item.id === card.id)) cards.push({ ...card, shown: false });
   return cards;
+}
+/** A Home from before the widgets had the water on it without saying so in the file. Format 3 hid it by mistake. */
+export function keepWater(cards: Card[], format: number): Card[] {
+  const old = cards.find((card) => card.id === "water");
+  const lost = format < 3 ? !old : format === 3 && !old?.shown && cards.some((card) => card.id === "usage" && card.shown);
+  if (!lost) return cards;
+  // The team made room for it.
+  const rest = cards.filter((card) => card !== old).map((card) => (card.id === "team" && card.width === 8 ? { ...card, width: 5 } : card));
+  const at = rest.findIndex((card) => card.id === "day");
+  return rest.toSpliced(at < 0 ? rest.length : at + 1, 0, { id: "water", shown: true, width: 3, ...(old?.name && { name: old.name }) });
 }
 const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 
@@ -271,6 +281,7 @@ export const isCodexUrl = (value: unknown): value is string => isPage(value, "ch
 
 const stored = readJson<Partial<Settings>>("settings.json") ?? {};
 if (stored.home !== HOME) delete stored.sections;
+if (stored.sections) stored.sections = keepWater(stored.sections, stored.format ?? 0);
 // The version before this one may have dropped a new setting from the other computer. A little older, it is fetched again.
 if (stored.updatedAt && (stored.format ?? 0) < FORMAT) stored.updatedAt -= 1;
 export let settings: Settings = cleanSettings(stored, defaults);

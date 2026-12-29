@@ -504,6 +504,19 @@ test("a widget that is new waits to be added, and your own Home stays as it is",
   assert.ok(sections.some((card) => card.id === "week" && !card.shown));
 });
 
+test("a Home from before the widgets keeps its water", () => {
+  const card = (id: string, width: number, shown = true) => ({ id, width, shown });
+  const home = [card("brief", 8), card("usage", 5), card("day", 7), card("team", 8), card("files", 4)];
+  const wanted = [card("brief", 8), card("usage", 5), card("day", 7), card("water", 3), card("team", 5), card("files", 4)];
+  assert.deepEqual(store.keepWater(home, 2), wanted);
+  assert.deepEqual(store.keepWater([...home, card("week", 12, false), card("water", 3, false)], 3), [...wanted, card("week", 12, false)]);
+  const hid = [...home, card("water", 3, false)];
+  assert.equal(store.keepWater(hid, 2), hid, "you took it away yourself");
+  assert.equal(store.keepWater(hid, 4), hid);
+  const fresh = [card("brief", 8), card("week", 12), card("water", 3, false)];
+  assert.equal(store.keepWater(fresh, 3), fresh, "someone new starts without it");
+});
+
 test("Home starts with three widgets for someone new", () => {
   assert.deepEqual(store.settings.sections.filter((card) => card.shown).map((card) => card.id), ["brief", "attention", "week"]);
   assert.deepEqual([store.settings.groups, store.settings.pins, store.settings.calendarUrl, store.settings.stripe, store.settings.superwallKey], [[], [], "", [], ""]);
