@@ -5,7 +5,7 @@ import { Terminal } from "/lib/xterm";
 import { FitAddon } from "/lib/fit";
 
 /** Name, icon and a few words for each thing a terminal can start with. */
-export const RUNS = { claude: ["Claude Code", "chat", "In your folder"], codex: ["Codex CLI", "terminal", "In your folder"], shell: ["Command line", "prompt", "For anything else"] };
+export const RUNS = { claude: ["Claude Code", "claude", "In your folder"], codex: ["Codex CLI", "codex", "In your folder"], shell: ["Command line", "prompt", "For anything else"] };
 
 /** One terminal on screen. It keeps running when you look at something else. */
 function Screen({ id }) {

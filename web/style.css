@@ -49,6 +49,7 @@ a { color: inherit; text-decoration: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 .muted { color: var(--soft); }
 .icon { flex: none; display: block; }
+.logo { background: currentColor; mask: url("/claude.png") center / contain no-repeat; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .problem { color: var(--bad); }
 .empty { color: var(--mute); padding: 8px 0; }
