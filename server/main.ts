@@ -7,8 +7,8 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { CalendarError, eventDetails, eventsBetween, fetchCalendar } from "./calendar.ts";
-import { claudeHistory, claudeMeters, sendClaude } from "./claude.ts";
-import { codexHistory, codexModels, codexUsage, sendCodex, stopCodex, type Meter } from "./codex.ts";
+import { claudeHistory, claudeMeters, claudeModel, claudeModels, sendClaude } from "./claude.ts";
+import { codexHistory, codexModel, codexModels, codexUsage, sendCodex, stopCodex, type Meter } from "./codex.ts";
 import { FILES, listFiles, openFile, removeFile, saveFile, shelfPath } from "./files.ts";
 import { emit, endedAt, listen, runs } from "./live.ts";
 import { MailError, readMail } from "./mail.ts";
@@ -30,7 +30,7 @@ import { closeTerminal, closeTerminals, followTerminal, listTerminals, openTermi
 import { findAll, findThread, readThreads } from "./threads.ts";
 import { findTool } from "./tools.ts";
 import { addWater, readWater, saveWater, water, waterThreads } from "./water.ts";
-import { UserError, type Answer, type CalendarEvent, type Made, type Mail, type Mode, type OnlineHelper, type Period, type Proceeds, type Provider, type Sale, type Subagent, type Thread } from "./types.ts";
+import { UserError, type Answer, type CalendarEvent, type Made, type Mail, type Mode, type Model, type OnlineHelper, type Period, type Proceeds, type Provider, type Sale, type Subagent, type Thread } from "./types.ts";
 
 const PORT = Number(process.env.HOMEBASE_PORT) || 4777;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -158,10 +158,23 @@ async function readMailNow(): Promise<void> {
 }
 
 let codexMeters: Meter[] = [];
-let models: Record<Provider, { id: string; name: string }[]> = {
+let models: Record<Provider, Model[]> = {
   claude: [{ id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }],
   codex: [],
 };
+const askedModels: Record<Provider, number> = { claude: 0, codex: 0 };
+/** Which models there are and which one is your usual one. That rarely changes, so once an hour. */
+async function readModels(): Promise<void> {
+  await Promise.all((["claude", "codex"] as const).map(async (which) => {
+    if (!tools[which].ready || Date.now() - askedModels[which] < 3_600_000) return;
+    const next = await (which === "claude" ? claudeModels() : codexModels()).catch(() => []);
+    if (!next.length) return;
+    askedModels[which] = Date.now();
+    if (JSON.stringify(next) === JSON.stringify(models[which])) return;
+    models = { ...models, [which]: next };
+    emit({ type: "board" });
+  }));
+}
 let tools: Record<Provider, { ready: boolean; account: string | null }> = {
   claude: { ready: false, account: null },
   codex: { ready: false, account: null },
@@ -173,10 +186,7 @@ async function readTools(): Promise<void> {
     claude: { ready: !!who.claude, account: who.claude?.email || null },
     codex: { ready: !!codex && !!who.codex, account: who.codex?.email || null },
   };
-  if (codex) {
-    codexMeters = await codexUsage().catch(() => codexMeters);
-    if (!models.codex.length) models = { ...models, codex: await codexModels().catch(() => []) };
-  }
+  if (codex) codexMeters = await codexUsage().catch(() => codexMeters);
 }
 
 let helpers: Subagent[] = [];
@@ -383,14 +393,18 @@ const api: Record<string, Handler> = {
     const which = provider(url.searchParams.get("provider"));
     const run = runs.get(id);
     const saved = (await findThread(which, id)) !== null;
-    let items = saved ? await (which === "claude" ? claudeHistory(id) : codexHistory(id)) : [];
+    const [history, last] = await Promise.all([
+      !saved ? [] : which === "claude" ? claudeHistory(id) : codexHistory(id),
+      !saved ? {} : which === "claude" ? claudeModel(id).then((model) => ({ model })) : codexModel(id),
+    ]);
+    let items = history;
     if (run) {
       // The saved file already holds part of the running turn. Drop that part and use the live rows.
       const from = items.findLastIndex((item) => item.kind === "user" && item.text === run.items[0]?.text);
       if (from >= 0) items = items.slice(0, from);
       items = [...items, ...run.items];
     }
-    return { items, state: run?.state ?? "idle", request: run?.requests[0]?.request ?? null };
+    return { items, last, state: run?.state ?? "idle", request: run?.requests[0]?.request ?? null };
   },
   "GET /api/water": async () => water(),
   /** For your other computers. Only the ids of threads and their numbers. */
@@ -419,6 +433,7 @@ const api: Record<string, Handler> = {
       files,
       mode: (["ask", "edits", "plan"].includes(input.mode) ? input.mode : "ask") as Mode,
       model: /^[\w.:[\]-]{0,80}$/.test(input.model ?? "") ? (input.model ?? "") : "",
+      effort: /^[a-z]{0,12}$/.test(input.effort ?? "") ? (input.effort ?? "") : "",
     };
     if (!path.isAbsolute(options.cwd)) throw new UserError("Pick a project folder first");
     return { id: await (which === "claude" ? sendClaude(options) : sendCodex(options)) };
@@ -754,6 +769,8 @@ every(60_000, async () => {
   emit({ type: "board" });
 });
 every(20_000, lookOnline);
+// On its own, because Claude takes a few seconds to start.
+every(15_000, readModels);
 every(3000, async () => {
   if (await readWater(await findAll())) emit({ type: "water" });
   saveWater();

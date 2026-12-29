@@ -88,6 +88,8 @@ export interface SendOptions {
   text: string;
   mode: Mode;
   model: string;
+  /** How hard it thinks. Empty is what the model does by itself. */
+  effort?: string;
   /** Full paths of files from the shelf. */
   files: string[];
   /** For the assistant on Home: who it is and what Homebase knows right now. */
@@ -168,4 +170,16 @@ export class UserError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+/** A model to pick. `full` is its whole name, as a thread saves it, `usual` the one you get without picking, and `more` one that is not in the short list. `effort` is what it does without picking one of its `efforts`. */
+export interface Model {
+  id: string;
+  name: string;
+  note?: string;
+  full?: string;
+  usual?: boolean;
+  more?: boolean;
+  efforts?: string[];
+  effort?: string;
 }

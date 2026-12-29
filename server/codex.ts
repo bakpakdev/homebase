@@ -6,8 +6,8 @@ import { createInterface } from "node:readline";
 import { addText, ask, emit, finish, note, putItem, runs, setState, type Run } from "./live.ts";
 import { readJson, writeJson } from "./store.ts";
 import { findThread, isTyped, tidyTitle } from "./threads.ts";
-import { findTool, toolEnv } from "./tools.ts";
-import { UserError, type Item, type Request, type SendOptions } from "./types.ts";
+import { findTool, toolEnv, withUsual } from "./tools.ts";
+import { UserError, type Item, type Model, type Request, type SendOptions } from "./types.ts";
 
 type Json = Record<string, any>;
 
@@ -253,7 +253,7 @@ export async function sendCodex(options: SendOptions): Promise<string> {
   putItem(run, { id: randomUUID(), kind: "user", text });
   setState(run, "working");
   try {
-    const { turn } = await app.call("turn/start", { threadId: id, input });
+    const { turn } = await app.call("turn/start", { threadId: id, input, ...(options.effort ? { effort: options.effort } : {}) });
     if (run.state !== "idle" && turn?.id && !turns.has(id) && runs.get(id) === run) turns.set(id, turn.id);
   } catch (error) {
     note(run, error instanceof Error ? error.message : "Codex could not start");
@@ -316,6 +316,20 @@ export async function codexHistory(id: string): Promise<Item[]> {
   return readLines(Buffer.concat(chunks).toString("utf8").split("\n"));
 }
 
+/** The model a thread used last, and how hard it thought. A reply carries on with them. */
+export async function codexModel(id: string): Promise<{ model: string; effort: string }> {
+  const found = await findThread("codex", id);
+  const last = { model: "", effort: "" };
+  if (!found) return last;
+  for await (const line of createInterface({ input: createReadStream(found.file, { start: Math.max(0, found.size - MAX_HISTORY) }) }))
+    if (line.includes('"turn_context"'))
+      try {
+        const record = JSON.parse(line) as Json;
+        if (record.type === "turn_context" && record.payload?.model) Object.assign(last, { model: String(record.payload.model), effort: String(record.payload.effort ?? "") });
+      } catch {} // A cut or half-written line.
+  return last;
+}
+
 /** Who Codex is signed in as. It asks OpenAI, so the last answer is kept for when that fails. */
 export async function codexAccount(): Promise<{ id: string; email: string } | null> {
   type Who = { id: string; email: string } | null;
@@ -348,7 +362,17 @@ export async function codexUsage(): Promise<Meter[]> {
   }));
 }
 
-export async function codexModels(): Promise<{ id: string; name: string }[]> {
-  const { data } = await (await codex()).call("model/list", {}, 10_000);
-  return (data as Json[]).filter((model) => !model.hidden).map((model) => ({ id: model.id, name: model.displayName }));
+export async function codexModels(): Promise<Model[]> {
+  const app = await codex();
+  const [{ data }, own] = await Promise.all([app.call("model/list", {}, 10_000), app.call("config/read", {}, 10_000).catch(() => null)]);
+  const shown = (data as Json[]).filter((model) => !model.hidden);
+  return withUsual(
+    shown.map((model, at) => {
+      const efforts = (model.supportedReasoningEfforts as Json[] | undefined)?.map((item) => String(item.reasoningEffort));
+      const mine = own?.config?.model_reasoning_effort;
+      // Codex lists its newest models first.
+      return { id: model.id, name: model.displayName, note: model.description || undefined, full: model.model, more: at > 3, efforts, effort: efforts?.includes(mine) ? mine : model.defaultReasoningEffort };
+    }),
+    own?.config?.model ?? shown.find((model) => model.isDefault)?.id ?? "",
+  );
 }

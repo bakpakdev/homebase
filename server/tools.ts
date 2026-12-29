@@ -1,7 +1,7 @@
 import { access, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import type { Provider } from "./types.ts";
+import type { Model, Provider } from "./types.ts";
 
 const windows = process.platform === "win32";
 
@@ -50,4 +50,12 @@ export async function claudeAccount(): Promise<{ id: string; email: string } | n
   } catch {
     return null;
   }
+}
+
+/** Marks the model you get without picking one. It joins the list when it is not in there. */
+export function withUsual(models: Model[], wanted: string): Model[] {
+  const plain = wanted.replace(/\[\w+\]$/, "");
+  const usual = models.find((model) => model.id === wanted) ?? models.find((model) => [model.id, model.full].includes(plain));
+  if (usual) return models.map((model) => (model === usual ? { ...model, usual: true } : model));
+  return wanted ? [{ id: wanted, name: wanted, usual: true }, ...models] : models;
 }
