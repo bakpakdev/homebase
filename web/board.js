@@ -166,7 +166,7 @@ export const readHash = (hash) => {
 export function sectionOf(hash, groups, threads) {
   const { name, args } = readHash(hash);
   const holds = (list, key) => groups.find((group) => group[list].includes(key))?.id ?? "";
-  if (name === "home") return "";
+  if (name === "home" || (name === "threads" && ["at", "terminal"].includes(args[0]))) return "";
   if (name === "section" || (name === "subagents" && args[0])) return groups.some((group) => group.id === args[0]) ? args[0] : "";
   if (name === "project" || (name === "new" && args[0])) return holds("projects", args[0]);
   if (name === "thread") {
@@ -247,6 +247,51 @@ export function withPage({ groups, pins }, id, which, url) {
 }
 /** Whether an address is a project's page, and not a chat or a start page. */
 export const isProjectPage = (which, url = "") => (which === "claude" ? /^https:\/\/claude\.ai\/(code\/)?projects?\/[\w-]{8,}/ : /^https:\/\/chatgpt\.com\/g\/g-p-[\w-]+\/project/).test(url);
+
+// ---- The Threads page
+// Everything on it has an address of its own, so opening a chat keeps the list in sight. A `seat` is that address
+// without its front: "" for something new, "all", "at/<computer>/<thread>/<who>" or "terminal/<id>".
+
+export const seatOf = (thread) => ["at", thread.host, thread.id, thread.provider].map(encodeURIComponent).join("/");
+export const deskHash = (seat) => (seat ? `#/threads/${seat}` : "#/threads");
+export const isDesk = ({ name, args }) => name === "threads" || name === "thread" || (["new", "terminal"].includes(name) && !args.length);
+
+export function readDesk({ name, args }) {
+  if (name === "thread") return readDesk({ name: "threads", args: ["at", ...args] });
+  const [what, ...rest] = name === "threads" ? args : [];
+  if (what === "all") return { kind: "all", seat: "all" };
+  if (what === "terminal" && rest[0]) return { kind: "terminal", id: rest[0], seat: `terminal/${rest[0]}` };
+  if (what === "at" && rest[1]) return { kind: "thread", host: rest[0], id: rest[1], provider: rest[2], seat: seatOf({ host: rest[0], id: rest[1], provider: rest[2] }) };
+  return { kind: "new", seat: "" };
+}
+
+/** What stands next to `seat`. A terminal that is closed is not there any more. */
+export function besideOf(beside, seat, terminals) {
+  const next = beside[seat] ?? "";
+  return next.startsWith("terminal/") && !terminals?.some((item) => `terminal/${item.id}` === next) ? "" : next;
+}
+
+/** The seats in the list on the left: what is open now, what you pinned and the newest of the rest. The one you are in is always there. */
+export function listDesk(threads, terminals, seat, most = 12) {
+  const busy = (thread) => thread.state !== "idle" && thread.state !== "done";
+  const waits = (thread) => Number(thread.state === "needs" || thread.state === "failed");
+  const now = threads.filter(busy).toSorted((a, b) => waits(b) - waits(a)).map(seatOf);
+  const rest = threads.filter((thread) => !busy(thread));
+  const pinned = rest.filter((thread) => thread.pinned).map(seatOf);
+  const recent = rest.filter((thread) => !thread.pinned).map(seatOf);
+  const shown = recent.slice(0, most);
+  if (recent.includes(seat) && !shown.includes(seat)) shown.unshift(seat);
+  return { now: [...now, ...terminals.toReversed().map((item) => `terminal/${item.id}`)], pinned, recent: shown };
+}
+
+/** The project a folder on this computer is in: the closest one around it. */
+export function folderOf(projects, cwd, host) {
+  const inside = (root) => cwd === root || cwd.startsWith(root.endsWith("/") || root.endsWith("\\") ? root : `${root}${root.includes("\\") ? "\\" : "/"}`);
+  let best = null, length = 0;
+  for (const project of projects) for (const place of project.places)
+    if (place.host === host && place.root.length > length && inside(place.root)) { best = project; length = place.root.length; }
+  return best;
+}
 
 // ---- Picking a model and a folder
 

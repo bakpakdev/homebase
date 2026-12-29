@@ -603,3 +603,20 @@ test("the effort shown is one the model can do", () => {
   assert.equal(board.effortOf({}, "low", null), "", "some models have no effort");
   assert.equal(board.effortName("xhigh"), "Extra high");
 });
+
+test("the Threads page keeps its list while something is open", () => {
+  const thread = (id: string, more = {}) => ({ id, host: "a", provider: "claude", state: "idle", pinned: false, ...more });
+  assert.deepEqual(board.readDesk(board.readHash(board.deskHash("at/a/1/codex"))), { kind: "thread", host: "a", id: "1", provider: "codex", seat: "at/a/1/codex" });
+  assert.equal(board.readDesk(board.readHash("#/thread/a/1/claude")).seat, "at/a/1/claude");
+  assert.deepEqual(board.readDesk(board.readHash("#/terminal")), { kind: "new", seat: "" });
+  assert.equal(board.isDesk(board.readHash("#/new/app")), false);
+  assert.equal(board.sectionOf("#/threads/at/a/1/claude", [{ id: "g", projects: ["p"], pins: [] }], [{ id: "1", project: { key: "p" } }]), "");
+  const terminals = [{ id: "t" }];
+  const list = board.listDesk([thread("1"), thread("2", { state: "working" }), thread("3", { state: "needs" }), thread("4", { pinned: true }), thread("5")], terminals, "at/a/5/claude", 1);
+  assert.deepEqual(list, { now: ["at/a/3/claude", "at/a/2/claude", "terminal/t"], pinned: ["at/a/4/claude"], recent: ["at/a/5/claude", "at/a/1/claude"] });
+  assert.equal(board.besideOf({ x: "terminal/t" }, "x", terminals), "terminal/t");
+  assert.equal(board.besideOf({ x: "terminal/gone" }, "x", terminals), "");
+  const projects = [{ key: "out", places: [{ host: "a", root: "/w/shop" }] }, { key: "in", places: [{ host: "a", root: "/w/shop/api" }] }];
+  assert.equal(board.folderOf(projects, "/w/shop/api/src", "a").key, "in");
+  assert.equal(board.folderOf(projects, "/w/shopping", "a"), null);
+});

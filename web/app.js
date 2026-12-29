@@ -1,11 +1,12 @@
 // The frame around every screen: sign-in, the sidebar, and which screen is open.
 import { api, attempt, Button, count, desktop, html, Icon, render, toast, Toasts, useEffect, useRef, useState } from "/ui.js";
-import { colorOf, earning, groupProjects, isProjectPage, mergeEvents, mergeMail, mergeThreads, narrow, readHash, withPage, withProjects } from "/board.js";
+import { colorOf, earning, groupProjects, isProjectPage, mergeEvents, mergeMail, isDesk, mergeThreads, narrow, readHash, withPage, withProjects } from "/board.js";
 import { Home } from "/home.js";
 import { Opening, Tips } from "/motion.js";
 import { ProceedsView } from "/proceeds.js";
 import { UpdatesPopup } from "/updates.js";
 import { WaterPopup } from "/water.js";
+import { Desk } from "/desk.js";
 import { NewThread, ThreadList, ThreadView } from "/thread.js";
 import { CalendarView } from "/calendar.js";
 import { ProjectView } from "/project.js";
@@ -194,8 +195,9 @@ function Shell({ onSignOut }) {
 
   // Claude's and Codex's own pages are drawn over this one, so there the names must come from the system.
   const tip = (label) => (web && desktop ? { title: label } : { "data-tip": label, "data-tip-side": "right" });
+  const desk = !section && !tabs.active?.panes && isDesk(place);
   const link = (name, icon, label, extra) => html`
-    <a href=${`#/${name}`} class="nav" aria-label=${label} ...${tip(label)} aria-current=${place.name === name ? "page" : null}>
+    <a href=${`#/${name}`} class="nav" aria-label=${label} ...${tip(label)} aria-current=${place.name === name || (desk && name === "threads") ? "page" : null}>
       <${Icon} name=${icon} size=${18} /><span>${label}</span>${extra}</a>`;
 
   return html`
@@ -209,8 +211,7 @@ function Shell({ onSignOut }) {
           ${/* A project has its own pages on top. */ !section && html`${link("threads", "chat", "Threads")}
           ${link("calendar", "calendar", "Calendar")}
           ${earning(app) && link("proceeds", "chart", "Proceeds")}
-          ${link("files", "file", "Files")}
-          ${link("terminal", "prompt", "Terminal")}`}
+          ${link("files", "file", "Files")}`}
           <button class="nav" aria-label="Customize" ...${tip("Customize")} onClick=${() => setPopup("customize")}><${Icon} name="sliders" size=${18} /><span>Customize</span></button>
         </div>
         <${SectionList} app=${app} tabs=${tabs} tip=${tip} />
@@ -226,6 +227,7 @@ function Shell({ onSignOut }) {
         ${tabs.active?.panes ? html`<${Screens} key=${tabs.active.id} app=${app} view=${view} tabs=${tabs} />`
           : page ? tabs.active && html`<main class="web" key=${tabs.active.id}><${WebPane} id=${tabs.active.id} page=${page} url=${tabs.active.url || page.url} bar link=${html`<${KeepPage} app=${app} tabs=${tabs} page=${page} />`} /><${Shelf} app=${app} /></main>`
           : place.name === "open" ? html`<main class="page-of"><${Chooser} app=${view} tabs=${tabs} onPick=${(hash) => { location.hash = hash; }} /></main>`
+          : desk ? html`<${Desk} app=${app} place=${place} />`
           : html`<${Screen} app=${app} view=${view} place=${place} tab=${tabs.active?.id} />`}
       </div>
       ${(popup === "setup" || popup?.setup) && html`<${Setup} app=${app} start=${popup.setup ? popup : null} onClose=${() => setPopup(null)} />`}
