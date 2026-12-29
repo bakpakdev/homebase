@@ -1,6 +1,6 @@
-// Home: cards you can move, resize and hide. To add a card, write it here and list it in server/store.ts.
+// Home: widgets you can add, move, resize and take away. To make a new one, write it here and list it in server/store.ts.
 import { ago, api, attempt, Button, clock, count, Disc, eventsOn, html, Icon, State, useNow, useState } from "/ui.js";
-import { brief, comingUp, isWork, moodOf } from "/board.js";
+import { brief, colorOf, comingUp, earnersOf, earning, isWork, moodOf } from "/board.js";
 import { Assistant } from "/assistant.js";
 import { MOODS, News } from "/updates.js";
 import { FIND_KEY } from "/find.js";
@@ -10,16 +10,43 @@ import { JoinButton } from "/event.js";
 import { Ask, Composer } from "/thread.js";
 import { useCount, useEntrance, Words } from "/motion.js";
 import { Trend } from "/proceeds.js";
-import { Month } from "/calendar.js";
+import { Month, WeekCard } from "/calendar.js";
+import { CrewCard } from "/subagents.js";
+import { ENGINES } from "/engines.js";
+import { hand, pageOf } from "/handoff.js";
 import { Water } from "/water.js";
 
 export const CARD_NAMES = {
-  brief: "Your day in short", attention: "Needs you", usage: "Usage and proceeds", day: "Schedule", water: "Water", threads: "Recent threads", team: "Your team",
-  calendar: "Calendar", start: "New thread", projects: "Projects", claude: "Claude projects", files: "Files", computers: "Computers",
+  brief: "Your day in short", attention: "Needs you", week: "Your week", usage: "Claude and Codex usage", money: "Proceeds", day: "Schedule", water: "Water and tokens", threads: "Recent threads", team: "Your team",
+  calendar: "Calendar", start: "New thread", projects: "Folders", claude: "Claude projects", files: "Files", computers: "Computers",
 };
+
+/** One line each, for the list of widgets you can add. */
+const ABOUT = {
+  brief: "What matters right now, in a few sentences", attention: "Questions from Claude and Codex, ready to answer", week: "Your calendar, a week at a time", usage: "How much of each plan is left",
+  money: "How your apps are doing, from Superwall or Stripe", day: "Today on one line", water: "Water and tokens used today", threads: "What you worked on last", team: "What each AI is doing on each computer", calendar: "A small month to look ahead",
+  start: "A message box for a thread on your computer", projects: "The folders you use with Claude and Codex", claude: "Your projects on claude.ai", files: "What you downloaded from any AI", computers: "Which computers are linked and awake",
+};
+const ICONS = { brief: "home", attention: "check", week: "calendar", usage: "chart", money: "chart", day: "clock", water: "drop", threads: "chat", team: "branch", calendar: "calendar", start: "plus", projects: "folder", claude: "arrow", files: "file", computers: "monitor" };
 
 const NAMES = { claude: "Claude", codex: "Codex" };
 const threadLink = (thread) => `#/thread/${thread.host}/${thread.id}/${thread.provider}`;
+
+/** Your words go straight to this project's own page on Claude or Codex, so the thread is there and not here. */
+function SendBox({ app }) {
+  const { section } = app;
+  const [text, setText] = useState("");
+  const [which, setWhich] = useState(localStorage.getItem("sendTo") === "codex" ? "codex" : "claude");
+  const linked = pageOf(section, which);
+  const pick = (id) => { localStorage.setItem("sendTo", id); setWhich(id); };
+  const send = (event) => { event.preventDefault(); if (text.trim()) { hand(section, which, text.trim(), true); setText(""); } };
+  return html`<div class="assistant send-box"><form onSubmit=${send}>
+      <div class="switch" role="group" aria-label="Send to">${["claude", "codex"].map((id) => html`<button type="button" key=${id} aria-pressed=${which === id} onClick=${() => pick(id)}>${ENGINES[id].name}</button>`)}</div>
+      <input value=${text} aria-label=${`Send to ${section.name} on ${ENGINES[which].name}`} placeholder=${`What should ${ENGINES[which].name} do?`} maxlength="8000" onInput=${(event) => setText(event.target.value)} />
+      <button class="button primary square" aria-label="Send" title="Send" disabled=${!text.trim()}><${Icon} name="send" /></button></form>
+    <small>${linked ? `Starts a new thread in your ${section.name} project on ${which === "claude" ? "claude.ai" : "ChatGPT"}`
+      : html`Opens ${ENGINES[which].name}'s start page. <button type="button" class="link" onClick=${() => app.popup({ section: section.id })}>Pick this project's page there</button>`}</small></div>`;
+}
 
 /** What matters right now, in words. On Home that is everything you have, with your assistant under it. */
 function Brief({ app }) {
@@ -29,15 +56,13 @@ function Brief({ app }) {
   const meetings = section ? comingUp(app.events, now) : eventsOn(app.events, now).filter((event) => !event.allDay && new Date(event.end) > now);
   const mail = section ? app.mail : [...new Map(app.mail.map((item) => [item.id, item])).values()];
   const [first, ...rest] = brief(app.threads, meetings, now, clock, mail);
-  const last = app.threads.find((thread) => thread.state === "idle" && isWork(thread));
   return html`<div class="brief">
     <header><span class="disc" data-provider="home"><${Icon} name=${section ? "layers" : now.getHours() >= 18 || now.getHours() < 6 ? "moon" : "home"} /></span>
-      <span><strong>${section?.name ?? app.settings.appName}</strong><small>${section ? "This section" : "Your day"} in short, ${clock(now)}</small></span>
+      <span><strong>${section?.name ?? app.settings.appName}</strong><small>${section ? "This project" : "Your day"} in short, ${clock(now)}</small></span>
       ${!section && html`<${Button} onClick=${() => app.popup("updates")}>See more<//>`}</header>
     <p><b><${Words} text=${first} from=${6} /></b> <${Words} text=${rest.join(" ")} from=${6 + first.split(" ").length} /></p>
     <${News} app=${app} mail=${mail} meetings=${meetings} now=${now} />
-    ${section ? html`<footer><${Button} icon="plus" onClick=${() => go("new")}>New thread<//><${Button} icon="chat" onClick=${() => go("claude")}>Claude<//><${Button} icon="terminal" onClick=${() => go("codex")}>Codex<//>
-      ${last && html`<a class="on" href=${threadLink(last)}><span>Carry on with ${last.title}</span><${Icon} name="right" size=${14} /></a>`}</footer>`
+    ${section ? html`<${SendBox} app=${app} />`
       : html`<${Assistant} app=${app} />`}
   </div>`;
 }
@@ -98,7 +123,7 @@ function Money({ app }) {
   const { periods, message, choose, signIn } = app.me.proceeds;
   const empty = (text, label, open) => html`<section class="gauge money" data-mood="quiet"><header><b>Proceeds</b></header><p>${text}</p><${Button} onClick=${open}>${label}<//><${Trend} /></section>`;
   if (choose) return empty(`Pick the apps that belong to ${app.section.name}`, "Pick apps", () => app.popup({ section: app.section.id }));
-  if (!periods) return empty(signIn ? "Approve the sign-in in your browser" : (message ?? "Shows how your apps are doing, from Superwall"), message ? "Try again" : "Connect Superwall", () => app.popup({ setup: "superwall" }));
+  if (!periods) return empty(signIn ? "Approve the sign-in in your browser" : (message ?? "Shows how your apps are doing"), message ? "Try again" : "Connect Superwall or Stripe", () => app.popup({ setup: "proceeds", group: app.section?.id }));
   const { days, apps } = periods.month;
   const mood = moodOf(days);
   return html`<button class="gauge money" data-mood=${mood} onClick=${() => go("proceeds")}>
@@ -108,7 +133,7 @@ function Money({ app }) {
     ${apps.length > 1 && html`<span class="moods">${apps.slice(0, 3).map((one) => { const own = moodOf(one.days); return html`<span key=${one.id} data-mood=${own}><${Icon} name="toward" size=${14} /><span>${one.name}</span><small>${MOODS[own]}</small></span>`; })}
       ${apps.length > 3 && html`<small>${apps.length - 3} more</small>`}</span>`}</button>`;
 }
-const Squares = ({ app }) => html`<div class="gauges"><${Usage} app=${app} /><${Money} app=${app} /></div>`;
+const Squares = ({ app, alone }) => html`<div class="gauges"><${Usage} app=${app} />${!alone && earning(app) && html`<${Money} app=${app} />`}</div>`;
 
 /** Your events on one line, where you are now, and below it when your threads moved. */
 function Day({ app }) {
@@ -151,7 +176,7 @@ function Day({ app }) {
       ? html`<div class="tile next"><button type="button" onClick=${() => app.popup({ event: next })}><b class="time">${clock(next.start).replace(/ [AP]M$/, "")}</b><span><strong>${wait > 0 ? "Next" : "Now"}: ${next.title}</strong>
           <small>${wait > 0 ? `In ${spell(wait)}` : `Until ${clock(next.end)}`}${next.location ? `, ${next.location}` : ""}</small></span><${Icon} name="right" size=${14} /></button>${next.meeting && html`<${JoinButton} event=${next} />`}</div>`
       : html`<div class="tile next"><span class="muted">${app.settings.calendarUrl ? "Nothing more on your calendar today" : "Your Google Calendar events show here"}</span>
-          ${!app.settings.calendarUrl && html`<${Button} onClick=${() => app.popup("setup")}>Add calendar<//>`}</div>`}`;
+          ${!app.settings.calendarUrl && html`<${Button} onClick=${() => app.popup({ setup: "calendar" })}>Add calendar<//>`}</div>`}`;
 }
 
 const Threads = ({ app }) => {
@@ -193,7 +218,7 @@ const Projects = ({ app }) => app.projects.length
 const ClaudeProjects = ({ app }) => html`
   ${app.pins.length > 0 && html`<ul class="rows">${app.pins.map((pin) => html`
     <li key=${pin.url}><button class="row" onClick=${() => app.openPin(pin)}><${Icon} name="arrow" /><span class="title">${pin.name}</span><small>claude.ai</small></button></li>`)}</ul>`}
-  <div class="actions"><${Button} onClick=${() => app.popup(app.section && app.settings.pins.length ? { section: app.section.id } : "customize")}>${app.pins.length ? "Edit" : "Add a project"}<//></div>`;
+  <div class="actions"><${Button} onClick=${() => app.popup(app.section ? { section: app.section.id } : "customize")}>${app.pins.length ? "Edit" : "Add a project"}<//></div>`;
 
 const Computers = ({ app }) => html`
   <ul class="rows">${app.hosts.map((host) => {
@@ -207,7 +232,7 @@ const Computers = ({ app }) => html`
       }${copies?.split?.length ? `. ${count(copies.split.length, "thread")} continued on both, kept apart` : ""}</small></span>
       <small>${host.online ? count(host.threads.length, "thread") : ""}</small></li>`;
   })}</ul>
-  ${app.hosts.length < 2 && html`<div class="actions"><${Button} onClick=${() => app.popup("setup")}>Add your other computer<//></div>`}`;
+  ${app.hosts.length < 2 && html`<div class="actions"><${Button} onClick=${() => app.popup({ setup: "computer" })}>Add another computer<//></div>`}`;
 
 const Start = ({ app }) => html`<${Composer} app=${app} onSent=${(host, id, provider) => go("thread", host, id, provider)} fresh />`;
 const Files = ({ app }) => app.files.length
@@ -215,31 +240,41 @@ const Files = ({ app }) => app.files.length
   : html`<p class="empty">Downloads from Claude and Codex land here</p>`;
 const CARDS = {
   brief: Brief, day: Day, attention: Attention, threads: Threads, team: Team, calendar: ({ app }) => html`<${Month} app=${app} small />`,
-  start: Start, usage: Squares, water: Water, projects: Projects, claude: ClaudeProjects, files: Files, computers: Computers,
+  start: Start, usage: Squares, money: ({ app }) => html`<div class="gauges"><${Money} app=${app} /></div>`, week: WeekCard, water: Water, projects: Projects, claude: ClaudeProjects, files: Files, computers: Computers,
 };
-const MORE = { threads: ["threads", "See all"], day: ["calendar", "Open calendar"], calendar: ["calendar", "See all"], files: ["files", "See all"] };
+const MORE = { threads: ["threads", "See all"], day: ["calendar", "Open calendar"], calendar: ["calendar", "See all"], week: ["calendar", "Open calendar"], files: ["files", "See all"] };
 /** These draw their own top line. */
-const OWN_HEAD = ["brief", "usage", "water"];
+const OWN_HEAD = ["brief", "usage", "money", "water"];
 const WIDTH_NAMES = { 3: "Square", 4: "Small", 5: "Medium", 6: "Half", 7: "Wide", 8: "Large", 12: "Full" };
 
-/** A section starts as Home, plus its own threads and Claude projects at the top of what follows. */
-const usual = ({ settings, pins }) => {
-  const own = (card) => card.id === "threads" || (card.id === "claude" && pins.length > 0);
-  const [mine, rest] = [settings.sections.filter(own), settings.sections.filter((card) => !own(card))
-    // Without the water next to it, the team has more room.
-    .map((card) => (card.id === "team" && card.width === 5 ? { ...card, width: 8 } : card))];
-  const at = rest.findIndex((card) => card.id === "team");
-  return rest.toSpliced(at < 0 ? rest.length : at, 0, ...mine.map((card) => ({ ...card, shown: true, width: card.id === "threads" ? (mine.length > 1 ? 8 : 12) : 4 })));
-};
+/** The widget with a project's subagents has the project's id in its name. */
+const crewIn = (id) => (id.startsWith("crew:") ? id.slice(5) : null);
+/** Widgets about everything you do, which a project does not have. */
+const ONLY_HOME = ["water", "team", "computers", "projects", "claude"];
 
-/** The dashboard. A section has the same one, with only its own things on it. */
+/** What a project shows until you change it. */
+function usual({ section, me }) {
+  const earns = earnersOf(section, me.proceeds.periods?.month.apps ?? []).length > 0;
+  return [["brief", 8], ["attention", 4], [`crew:${section.id}`, earns ? 8 : 12], ...(earns ? [["money", 4]] : []), ["day", 7], ["threads", 5]].map(([id, width]) => ({ id, width, shown: true }));
+}
+
+/** Every widget of this page: the ones on it in their order, and then what you can still add. */
+function widgetsOf({ section, settings }, cards) {
+  const groups = section ? [section] : settings.groups;
+  const all = [...Object.keys(CARD_NAMES).map((id) => [id, 6]), ...groups.map((group) => [`crew:${group.id}`, 6])]
+    .filter(([id]) => !section || !ONLY_HOME.includes(id));
+  const known = cards.filter((card) => all.some(([id]) => id === card.id));
+  return [...known, ...all.filter(([id]) => !known.some((card) => card.id === id)).map(([id, width]) => ({ id, width: id === "money" || id === "water" ? 3 : width, shown: false }))];
+}
+
+/** The dashboard. A project has the same one, with only its own things on it. */
 export function Home({ app }) {
-  const { section } = app;
-  const [arranging, setArranging] = useState(false);
+  const { section, settings } = app;
+  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(null);
   const [held, setHeld] = useState(null);
-  // The water is for everything you do, so only Home has it.
-  const cards = (draft ?? section?.cards ?? (section ? usual(app) : app.settings.sections)).filter((card) => !section || card.id !== "water");
+  const saved = section?.cards ?? (section ? usual(app) : settings.sections);
+  const cards = widgetsOf(app, draft ?? saved);
   const now = useNow();
   const entrance = useEntrance();
   const greeting = now.getHours() < 5 ? "Good night" : now.getHours() < 12 ? "Good morning" : now.getHours() < 18 ? "Good afternoon" : "Good evening";
@@ -247,7 +282,12 @@ export function Home({ app }) {
   const waiting = app.threads.filter((thread) => thread.state === "needs" || thread.state === "failed").length;
   const shown = cards.filter((card) => card.shown);
   const hidden = cards.filter((card) => !card.shown);
+  const [more, setMore] = useState(null);
+  const groupOf = (id) => settings.groups.find((group) => group.id === crewIn(id));
+  const nameOf = (id) => (crewIn(id) ? (section ? "Subagents" : `${groupOf(id).name} subagents`) : CARD_NAMES[id]);
+  const aboutOf = (id) => (crewIn(id) ? "Who is working in this project right now" : id === "money" && !earning(app) ? "Connect Superwall or Stripe to use this" : ABOUT[id]);
 
+  const keep = (cards) => app.save(section ? { groups: settings.groups.map((group) => (group.id === section.id ? { ...group, cards } : group)) } : { sections: cards });
   const change = (id, part) => setDraft(cards.map((card) => (card.id === id ? { ...card, ...part } : card)));
   const move = (id, before) => {
     if (id === before) return;
@@ -262,48 +302,56 @@ export function Home({ app }) {
     const at = shown.findIndex((card) => card.id === id);
     if (shown[at + by]) move(id, shown[at + by].id);
   };
-  const keep = (cards) => app.save(section ? { groups: app.settings.groups.map((group) => (group.id === section.id ? { ...group, cards } : group)) } : { sections: cards });
-  const done = async () => {
-    if (draft) await keep(draft);
-    setDraft(null);
-    setArranging(false);
+  /** A new widget goes behind the others. While you are editing, it is kept with the rest of your changes. */
+  const add = async (card) => {
+    if (card.id === "money" && !earning(app)) return app.popup({ setup: "proceeds", group: section?.id });
+    const next = [...shown, { ...card, shown: true }, ...hidden.filter((item) => item !== card)];
+    setMore(true);
+    if (editing) return setDraft(next);
+    await keep(next);
+    document.querySelector(`[data-card="${card.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
   };
+  const stop = () => { setDraft(null); setEditing(false); };
+  const done = async () => { if (draft) await keep(draft); stop(); };
 
   return html`
     <main class="page home" ...${entrance}>
-      <header class="hello"><div><p>${now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}</p><h1><${Words} text=${section?.name ?? `${greeting}${name && `, ${name[0].toUpperCase()}${name.slice(1)}`}`} /></h1></div>
-        ${arranging
-          ? html`<${Button} onClick=${() => { setDraft(null); setArranging(false); }}>Cancel<//><${Button} primary onClick=${done}>Done<//>`
+      <header class="hello"><div><p>${now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}</p><h1><${Words} text=${section ? "Overview" : `${greeting}${name && `, ${name[0].toUpperCase()}${name.slice(1)}`}`} /></h1></div>
+        ${editing
+          ? html`<${Button} onClick=${stop}>Cancel<//><${Button} primary onClick=${done}>Done<//>`
           : html`<button class="ask-bar" onClick=${() => app.popup("find")}><${Icon} name="search" /><span>Find a thread, or type a task</span><kbd>${FIND_KEY}</kbd></button>
-              ${section && html`<${Button} icon="sliders" label="Edit section" onClick=${() => app.popup({ section: section.id })} />`}
-              <${Button} icon="grip" label="Arrange cards" onClick=${() => setArranging(true)} />`}
+              <${Button} icon="grip" onClick=${() => setEditing(true)}>Edit widgets<//>`}
       </header>
-      ${arranging && html`<div class="tray"><span class="muted">Drag cards to move them, and type in a title to rename it</span>
-        ${hidden.map((card) => html`<${Button} key=${card.id} icon="plus" onClick=${() => change(card.id, { shown: true })}>${CARD_NAMES[card.id]}<//>`)}
-        ${section?.cards && html`<${Button} quiet onClick=${() => { setDraft(null); setArranging(false); keep(undefined); }}>Use the usual cards<//>`}</div>`}
-      ${section && !arranging && !section.projects.length && html`<div class="tray"><span class="muted">Add projects to ${section.name} and their threads show here</span>
-        <${Button} primary onClick=${() => app.popup({ section: section.id })}>Add projects<//></div>`}
-      <div class="grid" data-arranging=${arranging}>
+      ${editing && html`<div class="tray"><span class="muted">Drag widgets to move them, type in a title to rename it, and press the cross to take one away</span>
+        ${section?.cards && html`<${Button} quiet onClick=${() => { stop(); keep(undefined); }}>Use the usual ones<//>`}</div>`}
+      ${section && !editing && !section.projects.length && html`<div class="tray"><span class="muted">Pick the folder of ${section.name} on your computer, and its threads and subagents show here</span>
+        <${Button} primary onClick=${() => app.popup({ section: section.id })}>Pick a folder<//></div>`}
+      <div class="grid" data-arranging=${editing}>
         ${shown.map((card, at) => html`
-          <section key=${card.id} class="card" data-card=${card.id} data-held=${held === card.id} style=${{ "--width": card.width, "--n": at }}
-            draggable=${arranging}
-            onDragStart=${arranging ? (event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", card.id); setHeld(card.id); } : undefined}
-            onDragEnter=${arranging && held ? () => move(held, card.id) : undefined}
-            onDragOver=${arranging ? (event) => event.preventDefault() : undefined}
-            onDrop=${arranging ? (event) => event.preventDefault() : undefined}
+          <section key=${card.id} class="card" data-card=${card.id} data-kind=${crewIn(card.id) ? "crew" : null} data-held=${held === card.id} style=${{ "--width": card.width, "--n": at }}
+            draggable=${editing}
+            onDragStart=${editing ? (event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", card.id); setHeld(card.id); } : undefined}
+            onDragEnter=${editing && held ? () => move(held, card.id) : undefined}
+            onDragOver=${editing ? (event) => event.preventDefault() : undefined}
+            onDrop=${editing ? (event) => event.preventDefault() : undefined}
             onDragEnd=${() => setHeld(null)}>
-            ${arranging
-              ? html`<header><${Icon} name="grip" />${OWN_HEAD.includes(card.id) ? html`<h2>${CARD_NAMES[card.id]}</h2>` : html`<input class="card-name" aria-label=${`Name of ${CARD_NAMES[card.id]}`} maxlength="40" placeholder=${CARD_NAMES[card.id]} value=${card.name ?? ""} onInput=${(event) => change(card.id, { name: event.target.value })} />`}
+            ${editing
+              ? html`<header><${Icon} name="grip" />${OWN_HEAD.includes(card.id) ? html`<h2>${nameOf(card.id)}</h2>` : html`<input class="card-name" aria-label=${`Name of ${nameOf(card.id)}`} maxlength="40" placeholder=${nameOf(card.id)} value=${card.name ?? ""} onInput=${(event) => change(card.id, { name: event.target.value })} />`}
                   <${Button} quiet icon="back" label="Move earlier" onClick=${() => step(card.id, -1)} />
                   <${Button} quiet icon="right" label="Move later" onClick=${() => step(card.id, 1)} />
-                  <select aria-label=${`Width of ${CARD_NAMES[card.id]}`} value=${card.width} onChange=${(event) => change(card.id, { width: Number(event.target.value) })}>
+                  <select aria-label=${`Width of ${nameOf(card.id)}`} value=${card.width} onChange=${(event) => change(card.id, { width: Number(event.target.value) })}>
                     ${Object.entries(WIDTH_NAMES).map(([width, name]) => html`<option key=${width} value=${width}>${name}</option>`)}</select>
-                  <${Button} quiet icon="close" label=${`Hide ${CARD_NAMES[card.id]}`} onClick=${() => change(card.id, { shown: false })} /></header>`
-              : !OWN_HEAD.includes(card.id) && html`<header><h2>${card.name || CARD_NAMES[card.id]}${card.id === "attention" && waiting > 0 && html`<b class="many">${waiting}</b>`}</h2>
+                  <${Button} quiet icon="close" label=${`Take away ${nameOf(card.id)}`} onClick=${() => change(card.id, { shown: false })} /></header>`
+              : !OWN_HEAD.includes(card.id) && html`<header><h2>${card.name || nameOf(card.id)}${card.id === "attention" && waiting > 0 && html`<b class="many">${waiting}</b>`}</h2>
                   ${MORE[card.id] && html`<a class="button" href=${`#/${MORE[card.id][0]}`}><span>${MORE[card.id][1]}</span></a>`}</header>`}
-            <div class="content" inert=${arranging}>${h2(CARDS[card.id], app)}</div>
+            <div class="content" inert=${editing}>${crewIn(card.id) ? html`<${CrewCard} app=${app} group=${groupOf(card.id)} />`
+              : card.id === "usage" ? html`<${Squares} app=${app} alone=${!!section || shown.some((item) => item.id === "money")} />` : h2(CARDS[card.id], app)}</div>
           </section>`)}
       </div>
+      ${hidden.length > 0 && html`<details class="more-widgets" open=${more ?? (editing || shown.length < 4)} onToggle=${(event) => setMore(event.currentTarget.open)}>
+        <summary><${Icon} name="plus" /><span>Add widgets</span><small>${hidden.length} more</small></summary>
+        <ul class="widgets">${hidden.map((card) => html`<li key=${card.id} style=${groupOf(card.id) && { "--accent": colorOf(settings.groups, groupOf(card.id)) }}><button type="button" onClick=${() => add(card)}>
+          <span class="glyph"><${Icon} name=${crewIn(card.id) ? "branch" : ICONS[card.id]} size=${18} /></span><span><strong>${nameOf(card.id)}</strong><small>${aboutOf(card.id)}</small></span><${Icon} name="plus" /></button></li>`)}</ul></details>`}
     </main>`;
 }
 const h2 = (Card, app) => html`<${Card} app=${app} />`;

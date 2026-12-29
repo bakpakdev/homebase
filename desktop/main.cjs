@@ -4,13 +4,15 @@ const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 
 const ROOT = path.join(__dirname, "..");
 const PORT = Number(process.env.HOMEBASE_PORT) || 4777;
 const HOME = `http://127.0.0.1:${PORT}`;
 const FILES = process.env.HOMEBASE_FILES || path.join(os.homedir(), "Downloads", "Homebase");
 const ICON = path.join(ROOT, "web", "icon.png");
-const PAGES = { claude: "https://claude.ai/", codex: "https://chatgpt.com/codex" };
+/** The AI sites a tab can open, from web/engines.js. The ones you added yourself come with the page that shows them. */
+let ENGINES = {};
 /** Sites a sign-in may pass through. Any other link opens in the normal browser. */
 const SIGN_IN = ["claude.ai", "claude.com", "anthropic.com", "chatgpt.com", "openai.com", "accounts.google.com", "appleid.apple.com", "login.microsoftonline.com", "login.live.com"];
 
@@ -20,11 +22,14 @@ let server = null;
 let quitting = false;
 let covered = false;
 let panes = [];
-/** One real page per tab, by "tab:claude" or "tab:codex". */
+/** One real page per tab, by "tab:claude", "tab:codex" and so on. */
 const views = new Map();
 
 const hostOf = (url) => { try { const u = new URL(url); return u.protocol === "https:" ? u.hostname : ""; } catch { return ""; } };
-const isSignIn = (url) => SIGN_IN.some((host) => hostOf(url) === host || hostOf(url).endsWith(`.${host}`));
+const within = (url, hosts) => hosts.some((host) => hostOf(url) === host || hostOf(url).endsWith(`.${host}`));
+/** Where a page may go: its own site, and the sites you sign in with. */
+const sitesOf = (id, home) => [hostOf(ENGINES[id]?.url ?? home).replace(/^www\./, ""), ...(ENGINES[id]?.also ?? []), ...SIGN_IN].filter(Boolean);
+const homeOf = (pane) => ENGINES[pane.id]?.url ?? (hostOf(pane.home) ? pane.home : null);
 const openOutside = (url) => /^(https?|mailto):/i.test(url) && void shell.openExternal(url);
 
 function startServer() {
@@ -59,6 +64,8 @@ function freeName(name) {
   }
 }
 
+/** The sites each open page may use. */
+const allowed = new WeakMap();
 function webSession() {
   const web = session.fromPartition("persist:web");
   // Downloads from either AI go straight to the shelf.
@@ -68,7 +75,7 @@ function webSession() {
     item.once("done", () => taken.delete(file));
   });
   web.setPermissionRequestHandler((contents, permission, answer) => {
-    if (!isSignIn(contents.getURL())) return answer(false);
+    if (!within(contents.getURL(), allowed.get(contents) ?? SIGN_IN)) return answer(false);
     if (["clipboard-sanitized-write", "fullscreen", "notifications"].includes(permission)) return answer(true);
     if (permission !== "media") return answer(false);
     dialog.showMessageBox(window, { message: `Let ${hostOf(contents.getURL())} use your microphone or camera?`, buttons: ["Not now", "Allow"], defaultId: 0, cancelId: 0 })
@@ -77,7 +84,7 @@ function webSession() {
   return web;
 }
 
-/** Tab shortcuts work wherever the keyboard is, also inside the Claude and Codex pages. */
+/** Tab shortcuts work wherever the keyboard is, also inside the pages of other sites. */
 function shortcuts(contents) {
   contents.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown" || input.alt) return;
@@ -95,15 +102,19 @@ function shortcuts(contents) {
   });
 }
 
-function viewFor(tab, id, url) {
+function viewFor({ tab, id, url, home: wanted }) {
   const key = `${tab}:${id}`;
   if (views.has(key)) return views.get(key);
   const view = new WebContentsView({ webPreferences: { session: webSession.value ??= webSession(), sandbox: true, contextIsolation: true } });
   const { webContents } = view;
-  const guard = (event, url) => { if (!isSignIn(url)) { event.preventDefault(); openOutside(url); } };
+  const home = homeOf({ id, home: wanted });
+  const sites = sitesOf(id, home);
+  allowed.set(webContents, sites);
+  const fits = (url) => within(url, sites);
+  const guard = (event, url) => { if (!fits(url)) { event.preventDefault(); openOutside(url); } };
   const popups = (contents) => {
     contents.setWindowOpenHandler(({ url }) => {
-      if (url === "about:blank" || isSignIn(url))
+      if (url === "about:blank" || fits(url))
         return { action: "allow", overrideBrowserWindowOptions: { parent: window, width: 560, height: 720, autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true } } };
       openOutside(url);
       return { action: "deny" };
@@ -116,8 +127,8 @@ function viewFor(tab, id, url) {
   // The tab shows the page's name, and opens the same page again after a restart. Sign-in addresses are left out.
   const tell = () => {
     const at = webContents.getURL();
-    const plain = hostOf(at) === hostOf(PAGES[id]) && !/login|logout|auth|magic|verify/i.test(at) ? at.split(/[?#]/)[0] : null;
-    window?.webContents.send("page", { id: tab, title: plain && webContents.getTitle().replace(/ [-|\\] (Claude|ChatGPT|Codex)$/, "").slice(0, 80), url: plain });
+    const plain = hostOf(at) === hostOf(home) && !/login|logout|auth|magic|verify/i.test(at) ? at.split(/[?#]/)[0] : null;
+    window?.webContents.send("page", { id: tab, title: plain && webContents.getTitle().replace(/ [-|\\] (Claude|ChatGPT|Codex|Google Gemini|Gemini|Grok|Perplexity)$/, "").slice(0, 80), url: plain });
   };
   for (const name of ["page-title-updated", "did-navigate", "did-navigate-in-page"]) webContents.on(name, () => setImmediate(() => !webContents.isDestroyed() && tell()));
   webContents.on("context-menu", (_event, info) => {
@@ -129,7 +140,7 @@ function viewFor(tab, id, url) {
     items.push({ label: "Reload", click: () => webContents.reload() });
     Menu.buildFromTemplate(items).popup({ window });
   });
-  void webContents.loadURL(url && isSignIn(url) ? url : PAGES[id]).catch(() => {});
+  void webContents.loadURL(url && fits(url) ? url : home).catch(() => {});
   window.contentView.addChildView(view);
   views.set(key, view);
   return view;
@@ -173,8 +184,8 @@ const on = (name, job) => ipcMain.on(name, (event, ...args) => { if (own(event))
 const answer = (name, job) => ipcMain.handle(name, (event, ...args) => (own(event) ? job(...args) : null));
 
 on("show", (next) => {
-  panes = next.filter((pane) => PAGES[pane.id]);
-  for (const pane of panes) viewFor(pane.tab, pane.id, pane.url);
+  panes = next.filter(homeOf);
+  for (const pane of panes) viewFor(pane);
   layout();
 });
 on("keep", (tabs) => {
@@ -187,7 +198,7 @@ on("keep", (tabs) => {
 });
 on("cover", (value) => { covered = value === true; layout(); });
 on("back", (tab, id) => { const history = views.get(`${tab}:${id}`)?.webContents.navigationHistory; if (history?.canGoBack()) history.goBack(); });
-on("go", (tab, id, url) => { if (PAGES[id] && isSignIn(url)) void views.get(`${tab}:${id}`)?.webContents.loadURL(url).catch(() => {}); });
+on("go", (tab, id, url) => { const contents = views.get(`${tab}:${id}`)?.webContents; if (contents && within(url, allowed.get(contents))) void contents.loadURL(url).catch(() => {}); });
 on("theme", (theme) => { if (["system", "light", "dark"].includes(theme)) nativeTheme.themeSource = theme; });
 on("drag", (name) => {
   const file = path.join(FILES, path.basename(String(name)));
@@ -195,6 +206,48 @@ on("drag", (name) => {
 });
 on("open-folder", () => void shell.openPath(ROOT));
 on("restart", () => { app.relaunch(); quit(); });
+/** Finds the message box, which on both sites is the widest thing on the page you can type in. */
+const BOX = `(() => {
+  const all = [...document.querySelectorAll('[contenteditable="true"], textarea')].filter((item) => {
+    const { width, height } = item.getBoundingClientRect();
+    return width > 160 && height > 10 && !item.disabled && !item.readOnly && !item.closest('[aria-hidden="true"], [inert]') && getComputedStyle(item).visibility === "visible";
+  });
+  const box = all.sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0];
+  if (!box) return null;
+  box.focus();
+  return (box.value ?? box.innerText).trim();
+})()`;
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const plainUrl = (url) => url.split(/[?#]/)[0].replace(/\/+$/, "");
+/** Writes your own words in the message box of the page you sent them to, and presses Enter when you asked for that. */
+answer("write", async (tab, id, url, text, send) => {
+  if (!ENGINES[id] || !within(url, sitesOf(id)) || typeof text !== "string" || !text) return "none";
+  const find = () => views.get(`${tab}:${id}`)?.webContents;
+  for (let tries = 0; !find() && tries < 30; tries++) await pause(100);
+  const contents = find();
+  if (!contents) return "none";
+  const read = () => contents.executeJavaScriptInIsolatedWorld(77, [{ code: BOX }]).catch(() => null);
+  // Back on the project's first page, it starts something new instead of answering in an open thread.
+  if (contents.getURL() && plainUrl(contents.getURL()) !== plainUrl(url)) void contents.loadURL(url).catch(() => {});
+  let there = null;
+  for (let tries = 0; there === null && tries < 50; tries++) {
+    await pause(400);
+    if (contents.isDestroyed()) return "none";
+    if (!contents.isLoadingMainFrame()) there = await read();
+  }
+  if (there === null) return "none";
+  // The page may still be waking up, and would lose words that come too early.
+  await pause(600);
+  if ((await read()) !== "") return "busy";
+  contents.focus();
+  await contents.insertText(text);
+  await pause(400);
+  if (!(await read())) return "none";
+  if (send !== true) return "placed";
+  for (const type of ["keyDown", "char", "keyUp"]) contents.sendInputEvent({ type, keyCode: "Enter" });
+  await pause(1500);
+  return contents.isDestroyed() || (await read()) ? "placed" : "sent";
+});
 answer("folder", async () => (await dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"] })).filePaths[0] ?? null);
 const login = () => ({ path: process.execPath, args: [ROOT, "--hidden"] });
 answer("login", () => app.getLoginItemSettings(login()).openAtLogin);
@@ -211,6 +264,7 @@ else {
   app.on("window-all-closed", () => {});
   app.whenReady().then(async () => {
     fs.mkdirSync(FILES, { recursive: true });
+    ({ ENGINES } = await import(pathToFileURL(path.join(ROOT, "web", "engines.js")).href));
     if (process.platform === "darwin") app.dock.setIcon(ICON);
     await startServer();
     tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 18 }));

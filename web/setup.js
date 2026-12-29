@@ -1,4 +1,5 @@
 // The setup popup: what is left to connect, checked live, one step at a time.
+import { earnersOf, earning, withPage } from "/board.js";
 import { api, attempt, Button, copy, desktop, html, Icon, Popup, toast, useState } from "/ui.js";
 
 const INSTALL = {
@@ -23,7 +24,7 @@ function agent(app, id, name) {
   };
 }
 
-export function setupSteps(app) {
+export function setupSteps(app, start) {
   const { settings, me, hosts } = app;
   return [
     agent(app, "claude", "Claude"),
@@ -40,40 +41,57 @@ export function setupSteps(app) {
       },
     },
     {
-      id: "superwall", title: "Add your Superwall proceeds", done: me.proceeds.status === "ok", why: "Home then shows what your apps earn. Homebase only reads your numbers. The sign-in is kept on this computer",
-      status: me.proceeds.signIn ? "Waiting for you to approve in the browser" : (me.proceeds.message ?? (me.proceeds.status === "ok" ? "Superwall is connected" : "Not connected yet")),
+      id: "project", title: "Make your first project", done: settings.groups.length > 0, why: "A project keeps everything for one thing you work on in one place: its Claude and Codex pages, subagents, calendar and files",
+      status: settings.groups.length ? `Made: ${settings.groups.map((group) => group.name).join(", ")}` : "No projects yet",
+      todo: ["Give it a name, like the app or client you work on", "If you have a project for it on claude.ai, open it there and paste its address too"],
+      link: { label: "Open your Claude projects", url: "https://claude.ai/code/projects/browse" },
+      fields: [{ name: "name", label: "Name" }, { name: "url", label: "Its address on Claude, if it has one", placeholder: "https://claude.ai/", optional: true }],
+      save: async ({ name, url }) => {
+        const page = url.trim();
+        if (page && !page.startsWith("https://claude.ai/")) throw new Error("Use the full address, starting with https://claude.ai");
+        const id = Math.random().toString(36).slice(2, 10);
+        const groups = [...settings.groups, { id, name: name.trim(), projects: [], pins: [] }];
+        await api("/api/settings", page ? withPage({ groups, pins: settings.pins }, id, "claude", page) : { groups });
+      },
+    },
+    {
+      id: "proceeds", title: "Show what your apps earn", done: earning(app), why: "Only if you sell something. Projects then get a Proceeds page. Homebase only reads your numbers, and the sign-in stays on your computers",
+      status: me.proceeds.signIn ? "Waiting for you to approve in the browser" : (me.proceeds.message ?? (earning(app) ? `Connected: ${[me.proceeds.superwall && "Superwall", ...(settings.stripe ?? []).map((item) => `${item.name} on Stripe`)].filter(Boolean).join(", ")}` : "Not connected yet")),
+      more: true,
       todo: me.proceeds.signIn ? ["Superwall is open in your browser. Sign in there if it asks", `Check that it shows the code ${me.proceeds.signIn.code}, then approve`, "Come back here. Your numbers show up by themselves"]
-        : ["Press the button below. Superwall opens in your browser", "Sign in the way you always do, and approve"],
+        : ["For Superwall, press the button below and approve in your browser", "For Stripe, open the part below and follow its steps"],
       link: me.proceeds.signIn && { label: "Open the page again", url: me.proceeds.signIn.url },
-      action: !me.proceeds.signIn && { label: "Sign in with Superwall", run: () => api("/api/superwall", { signedIn: true }) },
-      other: {
-        title: "Use a key instead", text: "A key you make in Superwall under Settings, API Keys can be limited to Read for Projects and Applications. It also reaches your linked computers",
+      action: !me.proceeds.signIn && !me.proceeds.superwall && { label: "Sign in with Superwall", run: () => api("/api/superwall", { signedIn: true }) },
+      others: [{
+        id: "stripe", title: "Connect Stripe", todo: ["Open your Stripe keys with the button and press Create secret key", "Choose custom permissions, find Balance and set it to Read. Leave everything else on None", "Create the key, copy it and paste it here. It starts with rk_live_"],
+        link: { label: "Open your Stripe keys", url: "https://dashboard.stripe.com/apikeys" },
+        fields: [{ name: "name", label: "What to call it", value: settings.groups.find((group) => group.id === start?.group)?.name },
+          ...(settings.groups.length ? [{ name: "group", label: "Project", value: start?.group, choices: [["", "No project yet"], ...settings.groups.map((group) => [group.id, group.name])] }] : []),
+          { name: "key", label: "Key", type: "password" }],
+        save: async (values) => {
+          // The apps that were found by name have to be written down before another one joins them.
+          const group = settings.groups.find((item) => item.id === values.group);
+          const apps = group && earnersOf(group, me.proceeds.periods?.month.apps ?? []);
+          if (group && !group.apps && apps.length) await api("/api/settings", { groups: settings.groups.map((item) => (item === group ? { ...group, apps } : item)) });
+          await api("/api/stripe", values);
+        },
+      }, !me.proceeds.superwall && {
+        id: "key", title: "Use a Superwall key instead of signing in", text: "A key you make in Superwall under Settings, API Keys can be limited to Read for Projects and Applications. It also reaches your linked computers",
         fields: [{ name: "superwallKey", label: "API key", type: "password" }],
         save: async (values) => {
           const { proceeds } = await api("/api/settings", values);
           if (proceeds.status === "error") throw new Error(proceeds.message);
         },
-      },
+      }].filter(Boolean),
     },
     {
-      id: "projects", title: "Add your Claude projects", done: settings.pins.length > 0, why: "Each one gets its own button that opens the real project, with its threads and memory",
-      status: settings.pins.length ? `Added: ${settings.pins.map((pin) => pin.name).join(", ")}` : "None added yet",
-      todo: ["Open the project on claude.ai", "Copy its address from the top of your browser", "Paste it here with a name. Add more later in Customize"],
-      link: { label: "Open your Claude projects", url: "https://claude.ai/code/projects/browse" },
-      fields: [{ name: "name", label: "Name" }, { name: "url", label: "Address", placeholder: "https://claude.ai/" }],
-      save: async ({ name, url }) => {
-        const { settings: next } = await api("/api/settings", { pins: [...settings.pins, { name, url: url.trim() }] });
-        if (next.pins.length === settings.pins.length) throw new Error("Use the full address, starting with https://claude.ai");
-      },
-    },
-    {
-      id: "devices", title: "Let your other devices in", done: me.devices && !!me.address, why: "Your MacBook and phone reach this computer over Tailscale. Nobody else can, and they still need your password",
+      id: "devices", title: "Let your other devices in", done: me.devices && !!me.address, why: "Your phone and other computers reach this one over Tailscale. Nobody else can, and they still need your password",
       status: me.devices ? `Open at ${me.address}:${me.port}` : me.address ? "Turned off" : "Tailscale is not on",
       todo: ["Open Tailscale here and make sure it says Connected", "Press Turn on", "On your phone, open the address shown below and sign in"],
       action: { label: "Turn on", run: () => api("/api/computer", { devices: true }) },
     },
     {
-      id: "computer", title: "Add your other computer", done: hosts.length > 1, why: "Threads and memory then copy across by themselves when both use the same Claude or Codex account",
+      id: "computer", title: "Add another computer", done: hosts.length > 1, why: "Only if you have one. Threads and memory then copy across by themselves when both use the same Claude or Codex account",
       status: hosts.length > 1 ? `Linked: ${names(hosts.slice(1))}` : "Only this computer so far",
       todo: ["On the other computer, download this app from GitHub and double-click Start Homebase", "Choose I already have an account on my other computer", "Enter the address below, with the same username and password"],
       commands: me.devices && me.address ? [{ label: "Address of this computer", text: me.address }] : [],
@@ -83,8 +101,8 @@ export function setupSteps(app) {
 }
 
 export function Setup({ app, start, onClose }) {
-  const steps = setupSteps(app);
-  const [id, setId] = useState(start ?? (steps.find((step) => !step.done) ?? steps[0]).id);
+  const steps = setupSteps(app, start);
+  const [id, setId] = useState(start?.setup ?? (steps.find((step) => !step.done) ?? steps[0]).id);
   const [busy, setBusy] = useState(false);
   const at = steps.findIndex((step) => step.id === id);
   const step = steps[at];
@@ -94,18 +112,20 @@ export function Setup({ app, start, onClose }) {
     setBusy(false);
   };
   const fill = ({ fields, save }) => html`<form key=${step.id} class="fields" onSubmit=${(event) => { event.preventDefault(); const values = Object.fromEntries(new FormData(event.target)); work(() => save(values)); }}>
-    ${fields.map((field) => html`<label key=${field.name}>${field.label}<input name=${field.name} type=${field.type ?? "text"} placeholder=${field.placeholder ?? ""} required autocomplete="off" /></label>`)}
+    ${fields.map((field) => html`<label key=${field.name}>${field.label}${field.choices ? html`<select name=${field.name}>${field.choices.map(([value, name]) => html`<option key=${value} value=${value} selected=${value === (field.value ?? "")}>${name}</option>`)}</select>`
+      : html`<input name=${field.name} type=${field.type ?? "text"} placeholder=${field.placeholder ?? ""} defaultValue=${field.value ?? ""} required=${!field.optional} autocomplete="off" />`}</label>`)}
     <button class="button primary" disabled=${busy}><span>${busy ? "Checking" : "Save"}</span></button></form>`;
-  return html`<${Popup} title="Set up Homebase" onClose=${onClose}>
+  return html`<${Popup} title=${`Set up ${app.settings.appName}`} onClose=${onClose}>
     <ol class="steps">${steps.map((item) => html`<li key=${item.id}><button type="button" aria-label=${item.title} aria-current=${item.id === id ? "step" : null} data-done=${item.done} onClick=${() => setId(item.id)}></button></li>`)}</ol>
     <small>Step ${at + 1} of ${steps.length}</small>
     <h3>${step.title}</h3><p class="muted">${step.why}</p>
-    ${!step.done && html`<ol class="todo">${step.todo.map((text) => html`<li key=${text}>${text}</li>`)}</ol>
+    ${(!step.done || step.more) && html`<ol class="todo">${step.todo.map((text) => html`<li key=${text}>${text}</li>`)}</ol>
       ${step.commands?.map((command) => html`<div class="command" key=${command.text}><small>${command.label}</small><code>${command.text}</code><${Button} onClick=${() => copy(command.text)}>Copy<//></div>`)}
       ${step.link && html`<a class="button" href=${step.link.url} target="_blank" rel="noopener"><span>${step.link.label}</span><${Icon} name="arrow" /></a>`}
       ${step.action && html`<div><${Button} primary disabled=${busy} onClick=${() => work(step.action.run)}>${busy ? "One moment" : step.action.label}<//></div>`}
       ${step.fields && fill(step)}
-      ${step.other && html`<details key=${step.id}><summary>${step.other.title}</summary><p class="muted">${step.other.text}</p>${fill(step.other)}</details>`}`}
+      ${step.others?.map((other) => html`<details key=${other.id} open=${other.id === "stripe" && !!start?.group}><summary>${other.title}</summary>${other.text && html`<p class="muted">${other.text}</p>`}${other.todo && html`<ol class="todo">${other.todo.map((text) => html`<li key=${text}>${text}</li>`)}</ol>`}
+        ${other.link && html`<a class="button" href=${other.link.url} target="_blank" rel="noopener"><span>${other.link.label}</span><${Icon} name="arrow" /></a>`}${fill(other)}</details>`)}`}
     <p class="status" data-done=${step.done}><${Icon} name=${step.done ? "check" : "steps"} />${step.status}</p>
     <footer>${at > 0 && html`<${Button} onClick=${() => setId(steps[at - 1].id)}>Back<//>`}
       <${Button} primary=${step.done} onClick=${() => (at === steps.length - 1 ? onClose() : setId(steps[at + 1].id))}>${at === steps.length - 1 ? "Finish" : step.done ? "Next" : "Skip for now"}<//></footer>

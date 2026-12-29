@@ -48,7 +48,7 @@ export interface Settings {
   format: number;
   /** What you changed about a project, by its key. */
   projects: Record<string, { name?: string; pinned?: boolean; hidden?: boolean }>;
-  /** Your own sections in the sidebar. A project or claude.ai project is in one at most. */
+  /** Your projects in the sidebar. The page calls these projects, and what is in `projects` their folders. A folder or claude.ai project is in one at most. */
   groups: Group[];
   pinnedThreads: string[];
   pins: { name: string; url: string }[];
@@ -57,6 +57,10 @@ export interface Settings {
   calendarUrl: string;
   /** Never sent to the page, only to your own linked computers. */
   superwallKey: string;
+  /** Stripe accounts to add up. The keys stay between your own computers, like the one above. */
+  stripe: { id: string; name: string; key: string }[];
+  /** AI sites you added to the ones a new tab offers. */
+  engines: { id: string; name: string; url: string }[];
   setupSeen: boolean;
 }
 
@@ -67,7 +71,9 @@ interface Group {
   pins: string[];
   /** The rest is only there once you change it. */
   color?: string;
-  /** Which Superwall apps earn for this section. */
+  /** Its own page on ChatGPT, for its Codex tab. */
+  codex?: string;
+  /** Which Superwall apps and Stripe accounts earn for it. */
   apps?: string[];
   /** Its calendar events have one of these in their name, with commas between. */
   words?: string;
@@ -84,15 +90,18 @@ interface Card {
   /** Your own name for it. */
   name?: string;
 }
+/** Every widget there is. Only the first three are there from the start; the rest wait under "Add widgets". */
 const CARDS: Card[] = (
   [
     ["brief", 8, true],
     ["attention", 4, true],
-    ["usage", 5, true],
-    ["day", 7, true],
-    ["water", 3, true],
-    ["team", 5, true],
-    ["files", 4, true],
+    ["week", 12, true],
+    ["usage", 5, false],
+    ["money", 3, false],
+    ["day", 7, false],
+    ["water", 3, false],
+    ["team", 5, false],
+    ["files", 4, false],
     ["threads", 7, false],
     ["projects", 4, false],
     ["claude", 4, false],
@@ -104,7 +113,7 @@ const CARDS: Card[] = (
 /** Raise this when the cards change so much that a saved arrangement no longer fits. */
 const HOME = 3;
 /** Raise this when there is a new kind of setting. */
-const FORMAT = 2;
+const FORMAT = 3;
 
 const defaults: Settings = {
   updatedAt: 0,
@@ -124,6 +133,8 @@ const defaults: Settings = {
   online: [],
   calendarUrl: "",
   superwallKey: "",
+  stripe: [],
+  engines: [],
   setupSeen: false,
 };
 
@@ -167,19 +178,17 @@ saveConfig();
 const text = (value: unknown, max: number, fallback: string) =>
   typeof value === "string" && value.length <= max ? value : fallback;
 
+/** The widget with the subagents of one project has the project's id in its name. */
+const isCard = (id: unknown) => CARDS.some((card) => card.id === id) || (typeof id === "string" && /^crew:[\w-]{1,40}$/.test(id));
 function cleanCards(list: Card[]): Card[] {
   const cards = list
-    .filter((item, at, all) => CARDS.some((card) => card.id === item?.id) && all.findIndex((x) => x?.id === item.id) === at)
+    .filter((item, at, all) => isCard(item?.id) && all.findIndex((x) => x?.id === item.id) === at)
     .map((item) => {
       const name = text(item.name, 40, "").trim();
       return { id: item.id, shown: item.shown !== false, width: [3, 4, 5, 6, 7, 8, 12].includes(item.width) ? item.width : 6, ...(name && { name }) };
     });
-  // A card that is new since you arranged them goes behind the one it follows by default.
-  const missing = CARDS.filter((card) => !cards.some((item) => item.id === card.id));
-  for (const card of missing) {
-    const before = card.shown ? cards.findIndex((item) => item.id === CARDS[CARDS.indexOf(card) - 1]?.id) : -1;
-    cards.splice(before < 0 ? cards.length : before + 1, 0, { ...card });
-  }
+  // A widget that is new since you arranged them waits under "Add widgets", so your own Home stays as it is.
+  for (const card of CARDS) if (!cards.some((item) => item.id === card.id)) cards.push({ ...card, shown: false });
   return cards;
 }
 const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
@@ -209,11 +218,11 @@ export function cleanSettings(input: Partial<Settings>, base: Settings): Setting
     .filter((item, at, all) => /^[\w-]{1,40}$/.test(item?.id) && all.findIndex((x) => x?.id === item.id) === at)
     .slice(0, 50)
     .map((item) => {
-      const apps = (Array.isArray(item.apps) ? item.apps : []).filter((id) => typeof id === "string" && id.length <= 40).slice(0, 100);
+      const apps = (Array.isArray(item.apps) ? item.apps : []).filter((id) => typeof id === "string" && id.length <= 60).slice(0, 100);
       const words = text(item.words, 200, "").trim();
       return {
-        id: item.id, name: text(item.name, 60, "").trim() || "Section", projects: once(item.projects), pins: once(item.pins),
-        ...(isColor(item.color) && { color: item.color }), ...(Array.isArray(item.apps) && { apps }), ...(words && { words }), ...(typeof item.mail === "string" && { mail: item.mail.slice(0, 300).trim() }),
+        id: item.id, name: text(item.name, 60, "").trim() || "Project", projects: once(item.projects), pins: once(item.pins),
+        ...(isColor(item.color) && { color: item.color }), ...(isCodexUrl(item.codex) && { codex: item.codex }), ...(Array.isArray(item.apps) && { apps }), ...(words && { words }), ...(typeof item.mail === "string" && { mail: item.mail.slice(0, 300).trim() }),
         ...(Array.isArray(item.cards) && { cards: cleanCards(item.cards) }),
       };
     });
@@ -238,27 +247,30 @@ export function cleanSettings(input: Partial<Settings>, base: Settings): Setting
     online: (Array.isArray(input.online) ? input.online : base.online).filter((key) => typeof key === "string" && key.startsWith("git:") && key.length <= 300).slice(0, 20),
     calendarUrl: text(input.calendarUrl, 2000, base.calendarUrl).trim(),
     superwallKey: text(input.superwallKey, 300, base.superwallKey).trim(),
+    stripe: (Array.isArray(input.stripe) ? input.stripe : base.stripe)
+      .filter((item) => /^[\w-]{1,40}$/.test(item?.id) && typeof item.key === "string" && item.key.length <= 300)
+      .map((item) => ({ id: item.id, name: text(item.name, 60, "").trim() || "Stripe", key: item.key })).slice(0, 20),
+    engines: (Array.isArray(input.engines) ? input.engines : base.engines)
+      .filter((item) => /^own-[\w-]{1,40}$/.test(item?.id) && isWebUrl(item.url))
+      .map((item) => ({ id: item.id, name: text(item.name, 40, "").trim() || new URL(item.url).hostname, url: item.url })).slice(0, 30),
     setupSeen: typeof input.setupSeen === "boolean" ? input.setupSeen : base.setupSeen,
   };
 }
 
-export function isClaudeUrl(value: unknown): value is string {
+const isPage = (value: unknown, host?: string): value is string => {
   try {
     const url = new URL(String(value));
-    return url.protocol === "https:" && url.hostname === "claude.ai";
+    return url.protocol === "https:" && (!host || url.hostname === host) && url.href.length <= 2000;
   } catch {
     return false;
   }
-}
+};
+const isWebUrl = (value: unknown): value is string => isPage(value);
+export const isClaudeUrl = (value: unknown): value is string => isPage(value, "claude.ai");
+export const isCodexUrl = (value: unknown): value is string => isPage(value, "chatgpt.com");
 
 const stored = readJson<Partial<Settings>>("settings.json") ?? {};
-if (stored.home === 2)
-  // Home lost its lists of threads and projects. Everything else stays where you put it.
-  stored.sections = stored.sections?.map((card) => (["threads", "projects", "claude"].includes(card.id) ? { ...card, shown: false } : card.id === "team" && card.width === 5 ? { ...card, width: 8 } : card));
-else if (stored.home !== HOME) delete stored.sections;
-// The glass of water is new, so the team makes room for it.
-if (stored.sections && !stored.sections.some((card) => card.id === "water"))
-  stored.sections = stored.sections.map((card) => (card.id === "team" && card.width === 8 ? { ...card, width: 5 } : card));
+if (stored.home !== HOME) delete stored.sections;
 // The version before this one may have dropped a new setting from the other computer. A little older, it is fetched again.
 if (stored.updatedAt && (stored.format ?? 0) < FORMAT) stored.updatedAt -= 1;
 export let settings: Settings = cleanSettings(stored, defaults);

@@ -16,7 +16,7 @@ export function ProjectView({ app, id }) {
   useEffect(() => {
     if (place) attempt(() => api(`/api/memory?root=${encodeURIComponent(place.root)}`, undefined, place.host)).then((data) => setFiles(data?.files ?? []));
   }, [place?.root]);
-  if (!project) return html`<main class="page"><p class="empty">No threads in this project yet</p></main>`;
+  if (!project) return html`<main class="page"><p class="empty">No threads in this folder yet</p></main>`;
   const change = (part) => app.save({ projects: { ...app.settings.projects, [id]: { ...app.settings.projects[id], ...part } } });
   const threads = app.threads.filter((thread) => thread.project.key === id);
   const made = crew?.made.filter((item) => item.project?.key === id) ?? [];
@@ -25,9 +25,9 @@ export function ProjectView({ app, id }) {
       ${name === null
         ? html`<${Button} onClick=${() => setName(project.name)}>Rename<//>`
         : html`<form class="rename" onSubmit=${(event) => { event.preventDefault(); change({ name: name.trim() }); setName(null); }}>
-            <input aria-label="Project name" value=${name} onInput=${(event) => setName(event.target.value)} /><button class="button primary"><span>Save</span></button></form>`}
-      ${app.settings.groups.length > 0 && html`<select aria-label="Section" value=${app.settings.groups.find((group) => group.projects.includes(id))?.id ?? ""}
-        onChange=${(event) => fileProject(app, id, event.target.value)}><option value="">No section</option>
+            <input aria-label="Folder name" value=${name} onInput=${(event) => setName(event.target.value)} /><button class="button primary"><span>Save</span></button></form>`}
+      ${app.settings.groups.length > 0 && html`<select aria-label="Project" value=${app.settings.groups.find((group) => group.projects.includes(id))?.id ?? ""}
+        onChange=${(event) => fileProject(app, id, event.target.value)}><option value="">No project</option>
         ${app.settings.groups.map((group) => html`<option key=${group.id} value=${group.id}>${group.name}</option>`)}</select>`}
       <${Button} icon="pin" aria-pressed=${project.pinned} onClick=${() => change({ pinned: !project.pinned })}>${project.pinned ? "Unpin" : "Pin"}<//>
       <${Button} onClick=${() => { change({ hidden: !project.hidden }); if (!project.hidden) go("home"); }}>${project.hidden ? "Show in lists" : "Hide"}<//>

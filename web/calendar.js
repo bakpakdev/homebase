@@ -3,7 +3,7 @@ import { layDay, tintOf } from "/board.js";
 import { go } from "/app.js";
 import { PageHead } from "/motion.js";
 import { JoinButton } from "/event.js";
-import { draft } from "/thread.js";
+import { begin } from "/handoff.js";
 import { Button, clock, eventsOn, html, Icon, toast, useEffect, useNow, useRef, useState } from "/ui.js";
 
 /** How tall one hour is. */
@@ -98,13 +98,29 @@ function AskAbout({ app, days }) {
   const [text, setText] = useState("");
   const ask = (question) => {
     const lines = days.flatMap((day) => eventsOn(app.events, day).map((event) => `- ${day.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}, ${times(event)}: ${event.title}${event.location ? ` (${event.location})` : ""}`));
-    draft(`${question}\n\nMy calendar:\n${lines.join("\n") || "- Nothing planned"}`);
-    go("new");
+    begin(app, `${question}\n\nMy calendar:\n${lines.join("\n") || "- Nothing planned"}`);
   };
   return html`<section class="card"><header><h2>Ask about your week</h2></header>
     <div class="chips">${["Find me two free hours", "Help me prepare for tomorrow"].map((idea) => html`<button type="button" class="button" key=${idea} onClick=${() => ask(idea)}>${idea}</button>`)}</div>
     <form class="ask-bar" onSubmit=${(event) => { event.preventDefault(); if (text.trim()) ask(text.trim()); }}>
       <input aria-label="Ask about your week" placeholder="Ask Claude or Codex" value=${text} onInput=${(event) => setText(event.target.value)} /><${Button} primary type="submit" icon="send" label="Continue" /></form></section>`;
+}
+
+/** The week as a widget. */
+export function WeekCard({ app }) {
+  const [day, setDay] = useState(new Date());
+  const [narrow, setNarrow] = useState(innerWidth < 760);
+  const box = useRef(null);
+  useEffect(() => {
+    const watcher = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width < 560));
+    watcher.observe(box.current);
+    return () => watcher.disconnect();
+  }, []);
+  const [from, to] = [weekOf(day)[0], weekOf(day)[6]].map((date) => date.toLocaleDateString([], { month: "long", day: "numeric" }));
+  return html`<div class="plan week-widget" ref=${box}><div class="week-tools"><small>${from} to ${to}</small><span class="space"></span>
+      <${Button} quiet icon="back" label="Earlier" onClick=${() => setDay(plus(day, narrow ? -1 : -7))} /><${Button} quiet onClick=${() => setDay(new Date())}>Today<//><${Button} quiet icon="right" label="Later" onClick=${() => setDay(plus(day, narrow ? 1 : 7))} /></div>
+    ${!app.settings.calendarUrl && html`<div class="tray"><span class="muted">Connect Google Calendar and your events show here</span><${Button} primary onClick=${() => app.popup({ setup: "calendar" })}>Connect calendar<//></div>`}
+    <${Week} app=${app} day=${day} narrow=${narrow} onPick=${setDay} /></div>`;
 }
 
 export function CalendarView({ app }) {

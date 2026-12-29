@@ -167,7 +167,7 @@ export function sectionOf(hash, groups, threads) {
   const { name, args } = readHash(hash);
   const holds = (list, key) => groups.find((group) => group[list].includes(key))?.id ?? "";
   if (name === "home") return "";
-  if (name === "section") return groups.some((group) => group.id === args[0]) ? args[0] : "";
+  if (name === "section" || (name === "subagents" && args[0])) return groups.some((group) => group.id === args[0]) ? args[0] : "";
   if (name === "project" || (name === "new" && args[0])) return holds("projects", args[0]);
   if (name === "thread") {
     const thread = threads.find((item) => item.id === args[1]);
@@ -188,16 +188,17 @@ export function openTab(tabs, hash, { groups, threads, id }) {
   if (["home", "section"].includes(name)) return at(tabs.list, null);
   const same = tabs.list.filter((tab) => tab.hash === hash && tabSection(tab, groups, threads) === section);
   const found = same.find((tab) => tab.id === tabs.at) ?? same[0];
-  if (found) return at(tabs.list, found.id);
+  // A new tab goes away when what you pick in it was already open.
+  if (found) return at(tabs.list.filter((tab) => tab === found || tab.id !== tabs.at || tab.hash !== "#/open"), found.id);
   if (name === "side") return at(tabs.list, null);
   const tab = { id, hash, section, title: "", url: "" };
   if (!section) {
     const old = tabs.list.filter((item) => tabSection(item, groups, threads) === "");
-    const kept = old.filter((item) => ["claude", "codex"].includes(readHash(item.hash).name)).slice(-3);
+    const kept = old.filter((item) => ["claude", "codex", "ai"].includes(readHash(item.hash).name)).slice(-3);
     return at([...tabs.list.filter((item) => !old.includes(item) || kept.includes(item)), tab], id);
   }
   // An empty new tab turns into whatever is opened from it.
-  const empty = tabs.list.findIndex((item) => item.id === tabs.at && item.hash === "#/new");
+  const empty = tabs.list.findIndex((item) => item.id === tabs.at && ["#/new", "#/open"].includes(item.hash));
   return at(empty < 0 ? [...tabs.list, tab] : tabs.list.with(empty, tab), id);
 }
 
@@ -216,6 +217,36 @@ export function moveTab(tabs, id, before) {
   const list = tabs.list.toSpliced(from, 1);
   return { ...tabs, list: list.toSpliced(to, 0, tabs.list[from]) };
 }
+
+/** The pages every project has, in order: address, name and icon. The other tabs are the ones you open with the plus. */
+export const ownTabs = (group, earns = false) => [
+  [`#/section/${group.id}`, "Overview", "layers"],
+  [`#/subagents/${group.id}`, "Subagents", "branch"],
+  ["#/calendar", "Calendar", "calendar"],
+  ...(earns ? [["#/proceeds", "Proceeds", "chart"]] : []),
+  ["#/files", "Files", "file"],
+];
+
+/** The same address once more, for a second tab with the same AI. A number at the end tells them apart. */
+export function another(list, hash) {
+  const { name, args } = readHash(hash);
+  const place = name === "ai" || name === "terminal" ? (name === "ai" ? 2 : 1) : 1;
+  let next = hash;
+  for (let n = 2; list.some((tab) => tab.hash === next); n++) next = `#/${[name, ...Array.from({ length: place }, (_, at) => args[at] ?? ""), String(n)].map(encodeURIComponent).join("/")}`;
+  return next;
+}
+
+/** Links a page on Claude or Codex to a project. A page belongs to one project only. */
+export function withPage({ groups, pins }, id, which, url) {
+  const name = groups.find((group) => group.id === id)?.name ?? "";
+  if (which === "codex") return { pins, groups: groups.map((group) => (group.id === id ? { ...group, codex: url } : group)) };
+  return {
+    pins: pins.some((pin) => pin.url === url) ? pins : [...pins, { name, url }],
+    groups: groups.map((group) => { const rest = group.pins.filter((pin) => pin !== url); return { ...group, pins: group.id === id ? [url, ...rest] : rest }; }),
+  };
+}
+/** Whether an address is a project's page, and not a chat or a start page. */
+export const isProjectPage = (which, url = "") => (which === "claude" ? /^https:\/\/claude\.ai\/(code\/)?projects?\/[\w-]{8,}/ : /^https:\/\/chatgpt\.com\/g\/g-p-[\w-]+\/project/).test(url);
 
 // ---- Screens next to each other
 // A tab with several screens has `panes`: [{ id, hash, title, url }]. An empty hash is a screen you still have to pick.
@@ -266,6 +297,9 @@ export function moodOf(days) {
   return now > before * 1.1 ? "up" : now < before * 0.9 ? "down" : "steady";
 }
 
+/** Whether anything is connected that knows what your apps earn. */
+export const earning = ({ me, settings }) => !!(me.proceeds.superwall || me.proceeds.periods || settings.stripe?.length);
+
 /** The app as one section sees it: its own threads, projects, events and earnings. Without a section, everything. */
 const SMALL_WORDS = ["the", "and", "for", "app", "apps", "my", "a", "of"];
 /** A section without projects gets the ones that share its name, so it is not empty before you pick any. The same goes for its claude.ai projects. */
@@ -274,7 +308,7 @@ export function withProjects(groups, projects, pins = []) {
   const same = (one, two) => {
     const [a, b] = [wordsOf(one), wordsOf(two)];
     const holds = (few, many) => few.length > 0 && few.every((word) => many.includes(word));
-    // "quranscroll" is also "scroll-the-quran".
+    // "trailnotes" is also "notes-for-the-trail".
     const glued = (joined, parts) => joined.length === 1 && parts.length > 1 && parts.every((word) => joined[0].includes(word)) && parts.join("").length === joined[0].length;
     return holds(a, b) || holds(b, a) || glued(a, b) || glued(b, a);
   };
@@ -306,7 +340,7 @@ export function narrow(app, group) {
 }
 
 const plain = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-/** The Superwall apps of a section. Until you pick them, the ones that share its name. */
+/** The Superwall apps and Stripe accounts of a section. Until you pick them, the ones that share its name. */
 export const earnersOf = (group, apps) => group.apps ?? apps.filter((app) => plain(app.name) === plain(group.name)).map((app) => app.id);
 
 /** One period with only these apps in it, added up again. */

@@ -1,9 +1,10 @@
-// The search box: jump to any thread, project, section or page, or start a thread with what you typed.
+// The search box: jump to any thread, project, folder or page, or start a thread with what you typed.
 import { ago, html, Icon, Disc, Popup, State, useEffect, useState } from "/ui.js";
+import { earning } from "/board.js";
 import { go } from "/app.js";
-import { draft } from "/thread.js";
+import { begin } from "/handoff.js";
 
-const PAGES = [["Home", "home", "home"], ["Threads", "threads", "chat"], ["Subagents", "subagents", "branch"], ["Calendar", "calendar", "calendar"], ["Files", "files", "file"], ["Claude", "claude", "arrow"], ["Codex", "codex", "arrow"], ["Proceeds", "proceeds", "chart"]];
+const PAGES = [["Home", "home", "home"], ["Threads", "threads", "chat"], ["Terminal", "terminal", "prompt"], ["Calendar", "calendar", "calendar"], ["Files", "files", "file"], ["Claude", "claude", "arrow"], ["Codex", "codex", "arrow"], ["Proceeds", "proceeds", "chart"]];
 export const FIND_KEY = navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K";
 
 export function Finder({ app, onClose }) {
@@ -16,12 +17,12 @@ export function Finder({ app, onClose }) {
   const threads = app.threads.filter((thread) => fits(`${thread.title} ${thread.project.name}`)).toSorted((a, b) => near(b) - near(a) || waits(b) - waits(a)).slice(0, words.length ? 7 : 5)
     .map((thread) => ({ id: thread.id, name: thread.title, thread, note: `${thread.project.name}, ${ago(thread.lastActivityAt)}`, open: () => go("thread", thread.host, thread.id, thread.provider) }));
   const places = !words.length ? [] : [
-    ...app.settings.groups.map((group) => ({ id: group.id, name: group.name, icon: "layers", note: "Section", open: () => go("section", group.id) })),
-    ...app.projects.map((project) => ({ id: project.key, name: project.name, icon: "folder", note: "Project", open: () => go("project", project.key) })),
+    ...app.settings.groups.map((group) => ({ id: group.id, name: group.name, icon: "layers", note: "Project", open: () => go("section", group.id) })),
+    ...app.projects.map((project) => ({ id: project.key, name: project.name, icon: "folder", note: "Folder", open: () => go("project", project.key) })),
     ...app.settings.pins.map((pin) => ({ id: pin.url, name: pin.name, icon: "arrow", note: "Claude project", open: () => app.openPin(pin) })),
-    ...PAGES.map(([name, id, icon]) => ({ id, name, icon, note: "Page", open: () => go(id) })),
+    ...PAGES.filter(([, id]) => id !== "proceeds" || earning(app)).map(([name, id, icon]) => ({ id, name, icon, note: "Page", open: () => go(id) })),
   ].filter((item) => fits(item.name)).slice(0, 6);
-  const start = { id: "start", name: words.length ? `Start a thread: ${text.trim()}` : "Start a new thread", icon: "plus", note: "", open: () => { if (words.length) draft(text.trim()); go("new"); } };
+  const start = { id: "start", name: words.length ? `${app.section ? "Ask Claude" : "Start a thread"}: ${text.trim()}` : app.section ? "Open Claude" : "Start a new thread", icon: "plus", note: "", open: () => { if (words.length) begin(app, text.trim()); else if (app.section) go(...["claude", app.section.pins[0]].filter(Boolean)); else go("new"); } };
   const list = [...places, ...threads, start];
   const chosen = Math.min(at, list.length - 1);
   const pick = (item) => { onClose(); item.open(); };

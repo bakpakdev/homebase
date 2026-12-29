@@ -23,6 +23,8 @@ const { justReads } = await import("../server/claude.ts");
 const { addLine, mergeWater, water } = await import("../server/water.ts");
 const { cleanMail } = await import("../server/mail.ts");
 const { fetchProceeds } = await import("../server/superwall.ts");
+const { addUp, checkStripeKey, together } = await import("../server/stripe.ts");
+const { engineAt } = await import("../web/engines.js" as string);
 const { readItem, readLines } = await import("../server/codex.ts");
 const board = await import("../web/board.js" as string);
 const sha = async (text: string) => (await import("node:crypto")).createHash("sha256").update(text).digest("hex");
@@ -129,11 +131,11 @@ test("a helper in an online thread that reported itself works in its project, un
 
 test("a section without projects gets the ones that share its name", () => {
   const group = (name: string, projects: string[] = []) => ({ name, projects, pins: [] });
-  const projects = [{ key: "q", name: "scroll-the-quran" }, { key: "h", name: "homebase" }, { key: "x", name: "popup", hidden: true }];
+  const projects = [{ key: "q", name: "notes-for-the-trail" }, { key: "h", name: "homebase" }, { key: "x", name: "popup", hidden: true }];
   const found = (name: string) => board.withProjects([group(name)], projects)[0].projects;
-  assert.deepEqual([found("Quran Scroll"), found("quranscroll"), found("Home"), found("popup")], [["q"], ["q"], [], []]);
-  assert.deepEqual(board.withProjects([group("Other", ["q"]), group("Quran Scroll")], projects)[1].projects, [], "not when it is in another section");
-  assert.deepEqual(board.withProjects([group("Quran Scroll")], [], [{ url: "u", name: "Quran Scroll" }])[0].pins, ["u"]);
+  assert.deepEqual([found("Trail Notes"), found("trailnotes"), found("Home"), found("popup")], [["q"], ["q"], [], []]);
+  assert.deepEqual(board.withProjects([group("Other", ["q"]), group("Trail Notes")], projects)[1].projects, [], "not when it is in another section");
+  assert.deepEqual(board.withProjects([group("Trail Notes")], [], [{ url: "u", name: "Trail Notes" }])[0].pins, ["u"]);
 });
 
 test("a subagent belongs where most of its files are", () => {
@@ -245,7 +247,7 @@ test("a project is in one section at most, and broken sections are dropped", () 
     { groups: [{ id: "a", name: " Work ", projects: ["p", "q"], pins: [] }, { id: "b", name: "", projects: ["q"], pins: [] }, { id: "../x", name: "x", projects: [], pins: [] }] },
     store.settings,
   );
-  assert.deepEqual(groups, [{ id: "a", name: "Work", projects: ["p", "q"], pins: [] }, { id: "b", name: "Section", projects: [], pins: [] }]);
+  assert.deepEqual(groups, [{ id: "a", name: "Work", projects: ["p", "q"], pins: [] }, { id: "b", name: "Project", projects: [], pins: [] }]);
 });
 
 test("tabs open in the section of their project and move with it", () => {
@@ -495,9 +497,58 @@ test("a thread that is on two computers counts once", () => {
   assert.deepEqual([morning[6]!.tokens, morning[6]!.ml, morning[5]!.tokens], [0, 0, 21_000], "it starts at nothing again after midnight");
 });
 
-test("a new card goes behind the one it follows, and the rest stay where you put them", () => {
-  const mine = store.settings.sections.filter((card) => card.id !== "water").reverse();
-  const ids = store.cleanSettings({ sections: mine }, store.settings).sections.map((card) => card.id);
-  assert.equal(ids[ids.indexOf("day") + 1], "water");
-  assert.deepEqual(ids.filter((id) => id !== "water"), mine.map((card) => card.id));
+test("a widget that is new waits to be added, and your own Home stays as it is", () => {
+  const mine = [{ id: "team", shown: true, width: 8 }, { id: "brief", shown: true, width: 12 }, { id: "crew:abc", shown: true, width: 6 }, { id: "nonsense", shown: true, width: 6 }];
+  const { sections } = store.cleanSettings({ sections: mine }, store.settings);
+  assert.deepEqual(sections.filter((card) => card.shown), mine.slice(0, 3));
+  assert.ok(sections.some((card) => card.id === "week" && !card.shown));
+});
+
+test("Home starts with three widgets for someone new", () => {
+  assert.deepEqual(store.settings.sections.filter((card) => card.shown).map((card) => card.id), ["brief", "attention", "week"]);
+  assert.deepEqual([store.settings.groups, store.settings.pins, store.settings.calendarUrl, store.settings.stripe, store.settings.superwallKey], [[], [], "", [], ""]);
+});
+
+test("only a secure address can be added as an AI site", () => {
+  const engines = [{ id: "own-a", name: "Mine", url: "https://chat.example.com/" }, { id: "own-b", name: "B", url: "http://chat.example.com/" }, { id: "claude", name: "Fake", url: "https://example.com/" }, { id: "own-c", name: "C", url: "javascript:alert(1)" }];
+  assert.deepEqual(store.cleanSettings({ engines }, store.settings).engines, [engines[0]]);
+  assert.deepEqual(engineAt(board.readHash("#/ai/own-a"), engines), { id: "own-a", name: "Mine", home: engines[0]!.url, url: engines[0]!.url });
+  assert.equal(engineAt(board.readHash("#/ai/toString")), null);
+  assert.equal(engineAt(board.readHash("#/claude/https%3A%2F%2Fclaude.ai%2Fproject%2Fx/2")).url, "https://claude.ai/project/x");
+});
+
+test("the plus opens the same AI again as a tab of its own, and goes away when its page was already open", () => {
+  const url = encodeURIComponent("https://claude.ai/project/x");
+  assert.equal(board.another([{ hash: "#/claude" }], "#/claude"), "#/claude//2");
+  assert.equal(board.another([{ hash: `#/claude/${url}` }, { hash: `#/claude/${url}/2` }], `#/claude/${url}`), `#/claude/${url}/3`);
+  assert.equal(board.another([{ hash: "#/ai/grok" }], "#/ai/grok"), "#/ai/grok//2");
+  assert.equal(board.another([{ hash: "#/terminal/shell" }], "#/terminal/shell"), "#/terminal/shell/2");
+  const info = { groups: [{ id: "a", name: "A", projects: [], pins: [] }], threads: [] };
+  let tabs = { section: "a", at: null as string | null, list: [] as { id: string; hash: string }[], last: {} };
+  for (const [id, hash] of [["1", "#/files"], ["2", "#/open"]]) tabs = board.openTab(tabs, hash, { ...info, id });
+  assert.deepEqual(board.openTab(tabs, "#/claude", { ...info, id: "3" }).list.map((tab: { hash: string }) => tab.hash), ["#/files", "#/claude"]);
+  assert.deepEqual(board.openTab(tabs, "#/files", { ...info, id: "3" }).list.map((tab: { hash: string }) => tab.hash), ["#/files"]);
+});
+
+test("subagents belong to the project in their address, and a page to one project only", () => {
+  const groups = [{ id: "a", name: "A", projects: [], pins: ["u"] }, { id: "b", name: "B", projects: [], pins: [] }];
+  assert.equal(board.sectionOf("#/subagents/b", groups, []), "b");
+  const moved = board.withPage({ groups, pins: [{ name: "A", url: "u" }] }, "b", "claude", "u");
+  assert.deepEqual(moved.groups.map((group: { pins: string[] }) => group.pins), [[], ["u"]]);
+  assert.equal(moved.pins.length, 1);
+  assert.equal(board.withPage({ groups, pins: [] }, "b", "codex", "v").groups[1].codex, "v");
+});
+
+test("Stripe is added up without money it only moved, and joins Superwall day by day", async () => {
+  const now = new Date(2026, 5, 20, 12).getTime();
+  const line = (id: string, days: number, net: number, reporting_category: string) => ({ id, created: (now - days * 86_400_000) / 1000, net, amount: net, currency: "usd", reporting_category });
+  const lines = [line("1", 0, 1000, "charge"), line("2", 2, 500, "charge"), line("3", 2, -200, "refund"), line("4", 1, -1300, "payout"), line("5", 9, 400, "charge")];
+  const mine = addUp(lines as never, { id: "stripe:a", name: "A" }, now);
+  assert.deepEqual([mine.periods.week.total, mine.periods.week.before, mine.periods.week.sales, mine.periods.day.total], [13, 4, 2, 10]);
+  assert.equal(mine.periods.week.days.at(-1), 10);
+  const both = together([mine, addUp([line("6", 0, 300, "charge")] as never, { id: "stripe:b", name: "B" }, now)])!;
+  assert.equal(both.periods.month.total, 20);
+  assert.deepEqual(both.periods.month.apps.map((app) => app.name), ["A", "B"]);
+  assert.throws(() => addUp([{ ...line("7", 0, 1, "charge"), currency: "eur" }] as never, { id: "x", name: "X" }, now), /EUR/);
+  await assert.rejects(async () => checkStripeKey("sk_live_everything"));
 });

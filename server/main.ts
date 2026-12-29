@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { watch } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -18,12 +19,14 @@ import {
   account, checkPassword, cleanSettings, config, createAccount, endSession, hasSession, isPeerSecret,
   DATA, saveConfig, saveSettings, settings, startSession, type Peer,
 } from "./store.ts";
+import { checkStripeKey, fetchStripe, StripeError, together } from "./stripe.ts";
 import { fetchProceeds, SuperwallError } from "./superwall.ts";
 import { accessToken, finishSignIn, signedIn, signOut, startSignIn } from "./superwall-account.ts";
 import { accounts, places, readIndex, serveChunk, serveHash, status as syncStatus } from "./sync.ts";
 import { readOnline } from "./online.ts";
 import { placeHelpers, readSubagents } from "./subagents.ts";
 import { readMade } from "./team.ts";
+import { closeTerminal, closeTerminals, followTerminal, listTerminals, openTerminal, sizeTerminal, writeTerminal } from "./terminal.ts";
 import { findAll, findThread, readThreads } from "./threads.ts";
 import { findTool } from "./tools.ts";
 import { addWater, readWater, saveWater, water, waterThreads } from "./water.ts";
@@ -77,19 +80,32 @@ let proceedsFor = "";
 
 async function readProceeds(): Promise<void> {
   const key = proceedsSource();
-  if (key === proceedsFor && Date.now() - proceedsAt < 5 * 60_000) return;
+  const from = JSON.stringify([key, settings.stripe]);
+  if (from === proceedsFor && Date.now() - proceedsAt < 5 * 60_000) return;
   // Another account's numbers must not stay on screen.
-  if (key !== proceedsFor) proceeds = { status: "off", message: null, periods: null, activity: [] };
+  if (from !== proceedsFor) proceeds = { status: "off", message: null, periods: null, activity: [] };
   proceedsAt = Date.now();
-  proceedsFor = key;
-  if (!key) return;
-  let next: typeof proceeds;
-  try {
-    next = { status: "ok", message: null, ...(await fetchProceeds(settings.superwallKey || (await accessToken()))) };
-  } catch (error) {
-    next = { ...proceeds, status: "error", message: error instanceof SuperwallError ? error.message : "Could not reach Superwall" };
-  }
-  if (key === proceedsSource()) proceeds = next;
+  proceedsFor = from;
+  if (!key && !settings.stripe.length) return;
+  // One that does not answer leaves the others on screen.
+  const problems: string[] = [];
+  const read = async (job: () => ReturnType<typeof fetchProceeds>, who: string) => {
+    try {
+      return [await job()];
+    } catch (error) {
+      problems.push(error instanceof SuperwallError || error instanceof StripeError ? error.message : `Could not reach ${who}`);
+      return [];
+    }
+  };
+  const parts = await Promise.all([
+    ...(key ? [read(async () => fetchProceeds(settings.superwallKey || (await accessToken())), "Superwall")] : []),
+    ...settings.stripe.map((item) => read(() => fetchStripe(item), "Stripe")),
+  ]);
+  if (from !== proceedsFor) return;
+  const message = problems.join(". ") || null;
+  // After a failure the last full numbers are better than a part of them.
+  const next = message && proceeds.periods ? proceeds : { ...(together(parts.flat()) ?? { periods: null, activity: [] }) };
+  proceeds = { status: message ? "error" : "ok", message, periods: next.periods, activity: next.activity };
 }
 
 /** Waits for the approval in the browser, then shows the numbers. */
@@ -219,7 +235,7 @@ async function here() {
     port: PORT,
     threads: await threadsNow(),
     calendar,
-    proceeds: { ...proceeds, signIn: approval && { url: approval.url, code: approval.code } },
+    proceeds: { ...proceeds, superwall: !!proceedsSource(), signIn: approval && { url: approval.url, code: approval.code } },
     mail,
     mailFor,
     tools,
@@ -238,13 +254,13 @@ async function aboutNow(): Promise<string> {
   const names = new Map(settings.groups.map((group) => [group.id, group.name]));
   const known = {
     now: new Date().toString(),
-    sections: settings.groups.map((group) => group.name),
+    projects: settings.groups.map((group) => group.name),
     calendar: calendar.status === "off" ? "not connected" : calendar.events
       .filter((event) => Date.parse(event.end) > Date.now() && Date.parse(event.start) < soon)
       .sort((a, b) => a.start.localeCompare(b.start)).slice(0, 40)
       .map(({ title, start, end, allDay, location, meeting }) => ({ title, start: allDay ? start : new Date(start).toString(), end: allDay ? end : new Date(end).toString(), allDay, location, meeting })),
     importantEmails: mail.items.map(({ section, line, at }) => ({ about: names.get(section) ?? REST.name, line, at })),
-    threads: (await threadsNow()).slice(0, 30).map((thread) => ({ title: thread.title, with: thread.provider, project: thread.project.name, state: thread.state, last: thread.lastActivityAt })),
+    threads: (await threadsNow()).slice(0, 30).map((thread) => ({ title: thread.title, with: thread.provider, folder: thread.project.name, state: thread.state, last: thread.lastActivityAt })),
     appEarningsInDollars: proceeds.periods && Object.fromEntries(Object.entries(proceeds.periods).map(([name, period]) => [
       { day: "last 24 hours", week: "last 7 days", month: "last 30 days" }[name],
       period.apps.map((app) => ({ app: app.name, proceeds: app.total, periodBefore: app.before, sales: app.sales, newUsers: app.users })),
@@ -255,8 +271,8 @@ async function aboutNow(): Promise<string> {
 ${JSON.stringify(known)}`;
 }
 
-/** The page never needs the Superwall key, so it never gets it. */
-const pageSettings = () => ({ ...settings, superwallKey: undefined });
+/** The page never needs the Superwall or Stripe keys, so it never gets them. */
+const pageSettings = () => ({ ...settings, superwallKey: undefined, stripe: settings.stripe.map(({ id, name }) => ({ id, name })) });
 
 // ---- Web server
 
@@ -289,6 +305,8 @@ const cookieOf = (request: IncomingMessage) =>
   /(?:^|;\s*)homebase=([0-9a-f]{64})/.exec(request.headers.cookie ?? "")?.[1];
 const bearerOf = (request: IncomingMessage) => /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
 const isLocal = (request: IncomingMessage) => /^(::ffff:)?127\.0\.0\.1$|^::1$/.test(request.socket.remoteAddress ?? "");
+/** A terminal can do anything, so only the computer it runs on may use it. */
+const onlyHere = (request: IncomingMessage) => { if (!isLocal(request)) throw new UserError("The terminal only works on the computer itself", 403); };
 const me = (): Peer => ({ id: config.id, name: config.name, url: `http://${tailscaleAddress()}:${PORT}` });
 
 function signIn(response: ServerResponse) {
@@ -462,7 +480,8 @@ const api: Record<string, Handler> = {
   },
   "POST /api/settings": async (request) => {
     const before = settings;
-    saveSettings({ ...cleanSettings(await body(request), settings), updatedAt: Date.now() });
+    // Stripe has its own way in, because the page does not know the keys.
+    saveSettings({ ...cleanSettings({ ...(await body(request)), stripe: undefined }, settings), updatedAt: Date.now() });
     if (settings.calendarUrl !== before.calendarUrl) await readCalendar();
     if (settings.superwallKey !== before.superwallKey) await readProceeds();
     if (settings.online.join() !== before.online.join()) void lookOnline();
@@ -485,6 +504,45 @@ const api: Record<string, Handler> = {
     }
     emit({ type: "settings" });
     return { signIn: approval };
+  },
+  /** Adds a Stripe account, to one project when it is given, or takes one away. */
+  "POST /api/stripe": async (request) => {
+    const input = await body(request);
+    const drop = typeof input.remove === "string" ? input.remove : null;
+    if (drop) {
+      saveSettings({ ...settings, stripe: settings.stripe.filter((item) => item.id !== drop), updatedAt: Date.now(),
+        groups: settings.groups.map((group) => (group.apps ? { ...group, apps: group.apps.filter((id) => id !== `stripe:${drop}`) } : group)) });
+      await readProceeds();
+    } else {
+      const id = randomUUID().slice(0, 8);
+      try {
+        const item = { id, name: String(input.name ?? "").trim().slice(0, 60) || "Stripe", key: checkStripeKey(String(input.key ?? "")) };
+        await fetchStripe(item);
+        saveSettings({ ...settings, stripe: [...settings.stripe, item], updatedAt: Date.now(),
+          groups: settings.groups.map((group) => (group.id === input.group ? { ...group, apps: [...(group.apps ?? []), `stripe:${id}`] } : group)) });
+      } catch (error) {
+        throw new UserError(error instanceof StripeError ? error.message : "Could not reach Stripe");
+      }
+      await readProceeds();
+    }
+    emit({ type: "settings" });
+    return { ok: true };
+  },
+  "GET /api/terminal": async (request) => { onlyHere(request); return { terminals: listTerminals() }; },
+  "POST /api/terminal": async (request) => { onlyHere(request); return { id: await openTerminal(await body(request)) }; },
+  "POST /api/terminal/write": async (request) => { onlyHere(request); const { id, text } = await body(request); writeTerminal(id, text); return { ok: true }; },
+  "POST /api/terminal/size": async (request) => { onlyHere(request); const { id, cols, rows } = await body(request); sizeTerminal(id, cols, rows); return { ok: true }; },
+  "POST /api/terminal/close": async (request) => { onlyHere(request); closeTerminal((await body(request)).id); return { ok: true }; },
+  "GET /api/terminal/follow": async (request, url, response) => {
+    onlyHere(request);
+    const send = (event: object) => void response.write(`data: ${JSON.stringify(event)}\n\n`);
+    let first: object[] | null = [];
+    const stop = followTerminal(url.searchParams.get("id"), (event) => (first ? first.push(event) : send(event)));
+    response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+    first.forEach(send);
+    first = null;
+    await new Promise<void>((resolve) => response.on("close", resolve));
+    stop();
   },
   "POST /api/computer": async (request) => {
     const input = await body(request);
@@ -536,6 +594,9 @@ const LIBS: Record<string, string> = {
   htm: "htm/dist/htm.mjs",
   marked: "marked/lib/marked.esm.js",
   purify: "dompurify/dist/purify.es.mjs",
+  xterm: "@xterm/xterm/lib/xterm.mjs",
+  fit: "@xterm/addon-fit/lib/addon-fit.mjs",
+  xtermcss: "@xterm/xterm/css/xterm.css",
 };
 
 async function serveFile(pathname: string, response: ServerResponse): Promise<void> {
@@ -712,6 +773,7 @@ watch(FILES, () => emit({ type: "files" }));
 
 const quit = () => {
   for (const run of runs.values()) run.stop();
+  closeTerminals();
   stopCodex();
   process.exit(0);
 };

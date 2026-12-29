@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld("homebase", {
   /** Tabs that are still open. The pages of any other tab are closed. */
   keep: (tabs) => ipcRenderer.send("keep", tabs),
   back: (tab, id) => ipcRenderer.send("back", tab, id),
+  /** Puts words in the message box of a Claude or Codex page. Answers "sent", "placed", "busy" or "none". */
+  write: (tab, id, url, text, send) => ipcRenderer.invoke("write", tab, id, url, text, send),
   go: (tab, id, url) => ipcRenderer.send("go", tab, id, url),
   onKey: (job) => { ipcRenderer.removeAllListeners("key"); ipcRenderer.on("key", (_event, key) => job(key)); },
   onPage: (job) => { ipcRenderer.removeAllListeners("page"); ipcRenderer.on("page", (_event, page) => job(page)); },

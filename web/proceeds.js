@@ -1,4 +1,4 @@
-// What your apps earned, from Superwall: the number helpers for the square on Home, and the whole Proceeds page.
+// What your apps earned, from Superwall and Stripe: the number helpers for the square on Home, and the whole Proceeds page.
 import { pickApps } from "/board.js";
 import { PageHead, useCount } from "/motion.js";
 import { ago, Button, clock, count, html, Icon, useState } from "/ui.js";
@@ -93,7 +93,7 @@ function Dial({ now, before, span }) {
 const SALES = {
   non_renewing_purchase: ["One-time purchase", "check"], direct_sub_start: ["New subscription", "plus"], intro_offer_start: ["Started with an offer", "plus"],
   trial_start: ["Trial started", "clock"], trial_convert: ["Trial became paid", "check"], sub_renewal: ["Renewal", "repeat"], product_change: ["Changed plan", "repeat"], sub_uncancel: ["Came back", "repeat"],
-  refund: ["Refund", "back"], trial_cancel: ["Trial cancelled", "close"], trial_expire: ["Trial ended", "close"], sub_cancel: ["Subscription cancelled", "close"], sub_expire: ["Subscription ended", "close"],
+  payment: ["Payment", "check"], refund: ["Refund", "back"], trial_cancel: ["Trial cancelled", "close"], trial_expire: ["Trial ended", "close"], sub_cancel: ["Subscription cancelled", "close"], sub_expire: ["Subscription ended", "close"],
 };
 const kindOf = ({ type, price }) => (type === "refund" || price < 0 ? "back" : price > 0 ? "paid" : /cancel|expire/.test(type) ? "gone" : "new");
 const places = new Intl.DisplayNames([], { type: "region" });
@@ -125,34 +125,37 @@ export function ProceedsView({ app }) {
   const { periods, message, choose, activity } = app.me.proceeds;
   if (!periods) return html`<main class="page"><${PageHead} app=${app} title="Proceeds" />
     <section class="card earned hollow"><${Icon} name="chart" size=${32} /><h2>${choose ? `Which apps belong to ${app.section.name}?` : (message ?? "See what your apps earn")}</h2>
-      <p>${choose ? "Pick them once, and this page shows only those" : "Sign in with Superwall once. Homebase only reads your numbers and never changes anything"}</p>
-      <${Button} onClick=${() => app.popup(choose ? { section: app.section.id } : { setup: "superwall" })}>${choose ? "Pick apps" : message ? "Try again" : "Connect Superwall"}<//></section></main>`;
+      <p>${choose ? "Pick them once, and this page shows only those" : "Connect Superwall or Stripe once. Homebase only reads your numbers and never changes anything"}</p>
+      <${Button} onClick=${() => app.popup(choose ? { section: app.section.id } : { setup: "proceeds", group: app.section?.id })}>${choose ? "Pick apps" : message ? "Try again" : "Connect Superwall or Stripe"}<//></section></main>`;
   const all = periods[period];
   const focus = all.apps.find((item) => item.id === only);
   const see = (item) => (focus ? pickApps(item, [focus.id]) : item);
   const now = see(all);
   // One day has no line of its own, so it shows the week it is in.
   const line = now.days.length > 1 ? now : see(periods.week);
+  // Stripe does not say who is new.
+  const counts = now.apps.some((item) => !item.id.startsWith("stripe:"));
   const [span, title] = PERIODS[period];
   const top = Math.max(1, ...all.apps.map((item) => item.total));
   return html`<main class="page">
     <${PageHead} app=${app} title=${focus?.name ?? "Proceeds"}>
       ${focus && html`<${Button} icon="back" onClick=${() => setOnly(null)}>All apps<//>`}
       <div class="switch" role="group" aria-label="Period">${Object.entries(PERIODS).map(([id, [name]]) => html`<button type="button" key=${id} aria-pressed=${period === id} onClick=${() => setPeriod(id)}>${name}</button>`)}</div>
-      <a class="button" href="https://superwall.com/dashboard" target="_blank" rel="noopener"><${Icon} name="arrow" /><span>Superwall</span></a><//>
+      ${app.me.proceeds.superwall && html`<a class="button" href="https://superwall.com/dashboard" target="_blank" rel="noopener"><${Icon} name="arrow" /><span>Superwall</span></a>`}<//>
     ${message && html`<p class="problem">${message}</p>`}
     <div class="grid" key=${only}>
       <section class="card sum" style=${{ "--width": 5 }}>
         <div><small>${title}</small><strong class="big">${html`<${Total} value=${now.total} />`}</strong><small>${dollars(now.before)} in the ${span} before</small></div>
         <${Dial} now=${now.total} before=${now.before} span=${span} />
-        <div class="stats"><${Stat} name="New users" now=${now.users} before=${now.usersBefore} /><${Stat} name="Conversions" now=${now.sales} before=${now.salesBefore} />
-          <${Stat} name="Per new user" now=${now.users ? now.total / now.users : 0} before=${now.usersBefore ? now.before / now.usersBefore : 0} show=${dollars} /></div></section>
+        <div class="stats">${counts && html`<${Stat} name="New users" now=${now.users} before=${now.usersBefore} />`}<${Stat} name=${counts ? "Conversions" : "Payments"} now=${now.sales} before=${now.salesBefore} />
+          ${counts ? html`<${Stat} name="Per new user" now=${now.users ? now.total / now.users : 0} before=${now.usersBefore ? now.before / now.usersBefore : 0} show=${dollars} />`
+            : html`<${Stat} name="Per payment" now=${now.sales ? now.total / now.sales : 0} before=${now.salesBefore ? now.before / now.salesBefore : 0} show=${dollars} />`}</div></section>
       <section class="card earned" style=${{ "--width": 7 }}><header><h2>Day by day</h2><span>${dollars(line.total / Math.max(1, line.days.length))} a day on average</span></header>
         ${line.days.length > 1 ? html`<${Line} key=${`${period}${only}`} days=${line.days} from=${line.from} />` : html`<p>No days to show yet</p>`}</section>
       <div class="stack"><section class="card"><header><h2>${count(all.apps.length, "app")}</h2></header>
         ${all.apps.length ? html`<ul class="earners">${all.apps.map((item, at) => html`<li key=${item.id} style=${{ "--i": at }}>
           <button aria-pressed=${only === item.id} onClick=${() => setOnly(only === item.id ? null : item.id)}><i class="app-tile">${[...item.name][0]?.toUpperCase()}</i>
-            <span class="title"><strong>${item.name}</strong><small>${item.platforms.length ? item.platforms.map((part) => `${part.name} ${dollars(part.total, 0)}`).join(", ") : `${item.users.toLocaleString()} new users`}</small></span>
+            <span class="title"><strong>${item.name}</strong><small>${item.platforms.length ? item.platforms.map((part) => `${part.name} ${dollars(part.total, 0)}`).join(", ") : item.id.startsWith("stripe:") ? "Stripe" : `${item.users.toLocaleString()} new users`}</small></span>
             <${Spark} days=${item.days.length > 1 ? item.days : periods.week.apps.find((other) => other.id === item.id)?.days ?? []} />
             <${Change} now=${item.total} before=${item.before} /><b>${dollars(item.total)}</b>
             <span class="share"><i style=${{ width: `${(Math.max(0, item.total) / top) * 100}%` }}></i></span></button></li>`)}</ul>`
@@ -160,7 +163,7 @@ export function ProceedsView({ app }) {
         <${Weekdays} month=${see(periods.month)} /></div>
       <${Activity} sales=${activity.filter((sale) => !focus || sale.app === focus.id)} many=${!focus && all.apps.length > 1} />
     </div>
-    <small>After refunds, taxes and store fees. The amounts under Latest are what people paid. Superwall worked this out at ${clock(now.at)}</small></main>`;
+    <small>After refunds and fees. The amounts under Latest are what people paid. Worked out at ${clock(now.at)}</small></main>`;
 }
 /** Which days of the week earn most, from the last 30 days. Today is left out because it is not over. */
 function Weekdays({ month }) {

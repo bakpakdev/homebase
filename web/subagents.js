@@ -1,10 +1,11 @@
 // Subagents: what each helper of Claude and Codex was asked, is doing and answered, and how they work.
 import { ago, api, Button, count, html, Icon, Popup, State, useEffect, useMemo, useNow, useState } from "/ui.js";
-import { crewOf, jobOf, mergeSubagents } from "/board.js";
+import { crewOf, jobOf, mergeSubagents, narrow } from "/board.js";
 import { Office, SAY } from "/office.js";
 import { Figure, JOBS } from "/figures.js";
 import { PageHead } from "/motion.js";
-import { draft, Row } from "/thread.js";
+import { Row } from "/thread.js";
+import { begin } from "/handoff.js";
 import { go, useEvents } from "/app.js";
 
 const BUILT_IN = ["general-purpose", "default", "worker", "explorer", "Explore", "Plan", "web-fetch"];
@@ -19,13 +20,22 @@ function took({ startedAt, lastAt, state }, now) {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} hr ${minutes % 60} min`;
 }
 
-/** Every computer reads its own. `null` until the first answer. What `crewOf` makes of it, with `all` that had a job. */
+/** Several widgets ask for the same thing at the same moment, so they share one answer. */
+const asked = new Map();
+const askFor = (app, host) => {
+  if (!asked.has(host)) {
+    asked.set(host, api("/api/subagents", undefined, host === app.me.id ? undefined : host).then((data) => ({ host, ...data }), () => null));
+    setTimeout(() => asked.delete(host), 250);
+  }
+  return asked.get(host);
+};
+
+/** Only the subagents of projects: ones that work everywhere have no place of their own. Every computer reads its own. `null` until the first answer. What `crewOf` makes of it, with `all` that had a job. */
 export function useSubagents(app) {
   const [lists, setLists] = useState(null);
   const online = app.hosts.filter((host) => host.online).map((host) => host.id);
   const load = async () => {
-    const next = await Promise.all(online.map((host) =>
-      api("/api/subagents", undefined, host === app.me.id ? undefined : host).then((data) => ({ host, ...data }), () => null)));
+    const next = (await Promise.all(online.map((host) => askFor(app, host)))).map((list) => list && { ...list, made: list.made?.filter((one) => one.project !== null) });
     // A computer that did not answer this time keeps what it said last.
     setLists((old) => online.map((host, at) => next[at] ?? old?.find((item) => item.host === host)).filter(Boolean));
   };
@@ -36,14 +46,14 @@ export function useSubagents(app) {
   return { all, problem: lists.map((list) => list.online?.problem).find(Boolean), ...crewOf(lists, all, app.projects) };
 }
 
+const NEW_ONE = "Make me a new subagent for this project. First ask me what it should be good at.";
 const ASKS = [
   ["Check a whole project", "Use subagents to check this project: one for bugs, one for security and one for slow parts. Then give me one short list of what to fix first."],
   ["Look something up", "Use subagents to look this up from different sides at the same time, then tell me the answer in a few sentences: "],
   ["Build in parts", "Split this into parts that do not get in each other's way, give each part to a subagent, and check their work at the end: "],
 ];
-const start = (text) => { draft(text); go("new"); };
 
-const Guide = () => html`
+const Guide = ({ app }) => html`
   <section class="card guide" style=${{ "--width": 4 }}><header><h2>How subagents work</h2></header>
     <p class="muted">A subagent is a helper that Claude or Codex sends off to do one part of a job</p>
     <ol>
@@ -55,7 +65,7 @@ const Guide = () => html`
     <h3>Who is who</h3>
     <p class="muted">Orange ones are from Claude, blue ones from Codex. Each is dressed for its job</p>
     <ul class="jobs">${Object.entries(JOBS).filter(([job]) => job !== "boss").map(([job, { name, about }], at) => html`<li key=${job}><${Figure} provider=${at % 2 ? "codex" : "claude"} job=${job} size=${44} /><span><b>${name}</b><small>${about}</small></span></li>`)}</ul>
-    <div class="actions left"><${Button} icon="plus" onClick=${() => start("Make me a new Claude subagent that works in all my projects. First ask me what it should be good at.")}>Make your own<//></div>
+    <div class="actions left"><${Button} icon="plus" onClick=${() => begin(app, NEW_ONE)}>Make your own<//></div>
   </section>`;
 
 const Crew = ({ list, onOpen }) => html`<ul class="crew">${list.map((item, at) => html`<li key=${item.id} style=${{ "--i": Math.min(at, 12) }}>
@@ -119,7 +129,7 @@ function OfficeCard({ app, crew, onOpen }) {
       ${!busy && some && html`<${Button} onClick=${() => setWanted(!wanted)}>${practice ? "Back to your helpers" : "Watch a practice run"}<//>`}</header>
     ${practice ? html`<${Practice} />` : html`<${Everyone} app=${app} crew=${crew} onOpen=${onOpen} />`}
     ${!busy && !practice && app.pins.length > 0 && !reports(app).on && html`<p class="muted elsewhere"><b>Working in your claude.ai project?</b> Helpers there run online and don't show here. To see them at their desks, pick "Work in a local folder" when you start the job, or start it here in Homebase</p>`}
-    ${!busy && html`<div class="actions left"><span class="muted">Give them something to do</span>${ASKS.map(([name, text]) => html`<${Button} key=${name} icon="branch" onClick=${() => start(text)}>${name}<//>`)}</div>`}
+    ${!busy && html`<div class="actions left"><span class="muted">Give them something to do</span>${ASKS.map(([name, text]) => html`<${Button} key=${name} icon="branch" onClick=${() => begin(app, text)}>${name}<//>`)}</div>`}
   </section>`;
 }
 
@@ -147,9 +157,9 @@ const Online = ({ app, problem }) => {
 };
 
 /** A section that has no projects would stay empty without a word. */
-const NoProjects = ({ app }) => html`<section class="card"><header><h2>${app.section.name} has no projects yet</h2></header>
+const NoProjects = ({ app }) => html`<section class="card"><header><h2>${app.section.name} has no folder yet</h2></header>
   <p class="muted">Pick the folders that belong to it. Their helpers then show here by themselves, also every new one you make</p>
-  <div class="actions left"><${Button} primary icon="folder" onClick=${() => app.popup({ section: app.section.id })}>Pick projects<//></div></section>`;
+  <div class="actions left"><${Button} primary icon="folder" onClick=${() => app.popup({ section: app.section.id })}>Pick folders<//></div></section>`;
 
 function Resting({ list, onOpen }) {
   const [limit, setLimit] = useState(12);
@@ -189,8 +199,8 @@ function Details({ app, item, now, onClose }) {
 }
 
 /** One you made: what it is for, and the jobs it had. */
-export function MadeDetails({ item, now, onOpen, onClose }) {
-  const ask = () => { onClose(); draft(`Use the ${item.kind} subagent to `, item.project?.key); go("new", item.project?.key ?? "", item.provider); };
+export function MadeDetails({ app, item, now, onOpen, onClose }) {
+  const ask = () => { onClose(); begin(app, `Use the ${item.kind} subagent to `, item.provider, item.project?.key); };
   return html`<${Popup} title=${`${nameOf(item)} for ${item.provider === "claude" ? "Claude" : "Codex"}`} wide onClose=${onClose}>
     <div class="helper">
       <div class="who"><${Figure} provider=${item.provider} job=${jobOf(item)} state="working" size=${64} /><span><strong>${item.about || "No description yet"}</strong><small>Works in ${item.project?.name ?? "all your projects"}</small></span></div>
@@ -205,7 +215,7 @@ export function MadeDetails({ item, now, onOpen, onClose }) {
 export function CrewPopup({ app, crew, open, setOpen }) {
   const now = useNow();
   if (!open) return null;
-  if (open.made) return html`<${MadeDetails} item=${crew?.made.find((item) => item.id === open.id) ?? { jobs: [], ...open }} now=${now} onOpen=${setOpen} onClose=${() => setOpen(null)} />`;
+  if (open.made) return html`<${MadeDetails} app=${app} item=${crew?.made.find((item) => item.id === open.id) ?? { jobs: [], ...open }} now=${now} onOpen=${setOpen} onClose=${() => setOpen(null)} />`;
   return html`<${Details} key=${open.id} app=${app} item=${crew?.all.find((item) => item.id === open.id) ?? open} now=${now} onClose=${() => setOpen(null)} />`;
 }
 
@@ -213,7 +223,7 @@ export function SubagentsView({ app }) {
   const crew = useSubagents(app);
   const [open, setOpen] = useState(null);
   const empty = app.section && !app.section.projects.length;
-  return html`<main class="page"><${PageHead} app=${app} title="Subagents"><${Button} primary icon="plus" onClick=${() => start("Use subagents to ")}>Send helpers<//><//>
+  return html`<main class="page"><${PageHead} app=${app} title="Subagents"><${Button} primary icon="plus" onClick=${() => begin(app, "Use subagents to ")}>Send helpers<//><//>
     ${empty && html`<${NoProjects} app=${app} />`}
     ${crew && html`<${OfficeCard} app=${app} crew=${crew} onOpen=${setOpen} />`}
     <div class="grid"><div class="stack helpers">
@@ -221,7 +231,24 @@ export function SubagentsView({ app }) {
       ${crew?.made.length > 0 && html`<section class="card"><header><h2>Made by you</h2></header><${MadeCrew} list=${crew.made} onOpen=${setOpen} /></section>`}
       ${crew && html`<${Resting} list=${crew.all.filter((item) => item.state !== "working")} onOpen=${setOpen} />`}
       </div>
-      <${Guide} /></div>
+      <${Guide} app=${app} /></div>
     <${CrewPopup} app=${app} crew=${crew} open=${open} setOpen=${setOpen} />
   </main>`;
+}
+
+/** The widget of one project: who is there, and who is working. */
+export function CrewCard({ app, group }) {
+  const mine = useMemo(() => ({ ...narrow(app, group), section: group }), [app, group]);
+  const crew = useSubagents(mine);
+  const [open, setOpen] = useState(null);
+  const people = crew ? [...crew.working, ...crew.ready, ...crew.resting] : [];
+  const page = `#/subagents/${group.id}`;
+  return html`<p class="under">${!crew ? "Looking" : crew.working.length ? `${crew.working.length} working now` : people.length ? "Everyone is on a break" : "Nobody here yet"}</p>
+    ${people.length > 0 ? html`<ul class="crew-row">${people.slice(0, 6).map((item) => html`<li key=${item.seat}><button type="button" data-state=${item.state} onClick=${() => setOpen(item.open)}>
+        <${Figure} provider=${item.provider} job=${jobOf(item)} state=${item.state === "ready" ? "working" : item.state} size=${44} />
+        <span><strong>${nameOf(item)}</strong><small>${item.task || "No description yet"}</small></span><small class="does">${SAY[item.state]}</small></button></li>`)}</ul>
+      <a class="on" href=${page}><span>${people.length > 6 ? `See all ${people.length}` : "Open the office"}</span><${Icon} name="right" size=${14} /></a>`
+      : crew && html`<p class="muted">${group.projects.length ? "Subagents are helpers that do parts of a job at the same time. The ones you make for this project show here, and so do the ones Claude sends out" : "Pick the folder of this project, and its subagents show here"}</p>
+        <div class="actions left"><${Button} onClick=${() => (group.projects.length ? go("subagents", group.id) : app.popup({ section: group.id }))}>${group.projects.length ? "How they work" : "Pick a folder"}<//></div>`}
+    <${CrewPopup} app=${mine} crew=${crew} open=${open} setOpen=${setOpen} />`;
 }
