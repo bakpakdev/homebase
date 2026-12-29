@@ -7,7 +7,7 @@ import { go } from "/app.js";
 export const MOODS = { up: "Growing", steady: "Steady", down: "Dropping", quiet: "No sales yet" };
 
 const MailRow = ({ item }) => html`<li><a class="row" href=${item.url} target="_blank" rel="noopener"><${Icon} name="mail" /><span class="title">${item.line}</span><small>${ago(item.at)}</small></a></li>`;
-const ThreadLine = ({ thread }) => html`<li><a class="row" href=${`#/thread/${thread.host}/${thread.id}/${thread.provider}`}><${Icon} name=${thread.provider === "claude" ? "chat" : "terminal"} /><span class="title">${thread.title}</span>
+const ThreadLine = ({ thread }) => html`<li><a class="row" href=${`#/thread/${thread.host}/${thread.id}/${thread.provider}`}><${Icon} name=${thread.provider} /><span class="title">${thread.title}</span>
   <${State} state=${thread.state} /><small>${ago(thread.lastActivityAt)}</small></a></li>`;
 function MeetingRow({ app, event, now }) {
   const days = daysAhead(event, now);

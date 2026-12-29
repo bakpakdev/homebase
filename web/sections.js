@@ -112,7 +112,7 @@ export function useTabs(board) {
 }
 
 const NAMES = { threads: "Threads", subagents: "Subagents", calendar: "Calendar", files: "Files", claude: "Claude", codex: "Codex", proceeds: "Proceeds", terminal: "Terminal", open: "New tab", home: "Home" };
-const ICONS = { threads: "chat", subagents: "branch", thread: "chat", calendar: "calendar", files: "file", project: "folder", new: "plus", home: "home", section: "layers", proceeds: "chart", terminal: "prompt", open: "plus", claude: "chat", codex: "terminal", ai: "spark" };
+const ICONS = { threads: "chat", subagents: "branch", thread: "chat", calendar: "calendar", files: "file", project: "folder", new: "plus", home: "home", section: "layers", proceeds: "chart", terminal: "prompt", open: "plus", claude: "claude", codex: "codex", ai: "spark" };
 
 export function describe(tab, app) {
   if (tab.panes) return { label: tab.panes.map((pane) => describe(pane, app).label).join(", "), icon: "columns" };
@@ -128,7 +128,7 @@ export function describe(tab, app) {
     : name === "terminal" && RUNS[args[0]] ? RUNS[args[0]][0]
     : engine ? (tab.title && tab.title !== engine.name ? `${engine.name}: ${tab.title}` : engine.name)
     : (NAMES[name] ?? name);
-  return { label, thread, icon: ICONS[name] ?? "arrow" };
+  return { label, thread, icon: (name === "thread" && ICONS[args[2]]) || (ICONS[name] ?? "arrow") };
 }
 
 /** On top of a project: which one you are in, the way back, and everything it has. */
@@ -203,13 +203,13 @@ function Engines({ app, pick }) {
     ${adding && html`<form class="inline add-engine" onSubmit=${add}><input name="name" required maxlength="40" aria-label="Name" placeholder="Name" autofocus /><input name="url" required aria-label="Address" placeholder="Its address, like chat.example.com" /><button class="button primary"><span>Add</span></button></form>`}
     ${own.length > 0 && adding && html`<div class="chips">${own.map((item) => html`<span class="chip" key=${item.id}><span>${item.name}</span><${Button} quiet icon="close" label=${`Remove ${item.name}`} onClick=${() => app.save({ engines: own.filter((other) => other !== item) })} /></span>`)}</div>`}`;
 }
-const EngineDisc = ({ id, name }) => html`<span class="disc big" data-provider=${id === "claude" || id === "codex" ? id : "other"}>${id === "claude" || id === "codex" ? html`<${Icon} name=${id === "claude" ? "chat" : "terminal"} size=${18} />` : html`<b>${[...name][0].toUpperCase()}</b>`}</span>`;
+const EngineDisc = ({ id, name }) => html`<span class="disc big" data-provider=${id === "claude" || id === "codex" ? id : "other"}>${id === "claude" || id === "codex" ? html`<${Icon} name=${id} size=${22} />` : html`<b>${[...name][0].toUpperCase()}</b>`}</span>`;
 
 /** What a new tab or an empty screen can show. `beside` is a screen next to another one, which can also show a page of the project. */
 export function Chooser({ app, tabs, onPick, beside }) {
   const { section } = app;
   const pick = (hash) => onPick(another(tabs.list, hash));
-  const pages = [...(section ? ownTabs(section, earnersOf(section, app.me.proceeds.periods?.month.apps ?? []).length > 0) : [["#/home", "Home", "home"], ["#/calendar", "Calendar", "calendar"], ["#/files", "Files", "file"]]), ["#/threads", "Threads", "chat"]].slice(beside ? 0 : -1);
+  const pages = [...(section ? ownTabs(section, earnersOf(section, app.me.proceeds.periods?.month.apps ?? []).length > 0) : [["#/home", "Home", "home"], ["#/calendar", "Calendar", "calendar"], ["#/files", "Files", "file"]]), ["#/threads/all", "Threads", "chat"]].slice(beside ? 0 : -1);
   const tile = ([hash, name, icon, about], at) => html`<button type="button" class="tile" key=${hash} style=${{ "--i": at }} onClick=${() => onPick(hash)}>
       <span class="disc big" data-provider="home"><${Icon} name=${icon} size=${18} /></span><span><strong>${name}</strong>${about && html`<small>${about}</small>`}</span></button>`;
   const more = app.pins.filter((pin) => pin.url !== section?.pins[0]);

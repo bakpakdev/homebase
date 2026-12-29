@@ -242,7 +242,7 @@ const CARDS = {
   brief: Brief, day: Day, attention: Attention, threads: Threads, team: Team, calendar: ({ app }) => html`<${Month} app=${app} small />`,
   start: Start, usage: Squares, money: ({ app }) => html`<div class="gauges"><${Money} app=${app} /></div>`, week: WeekCard, water: Water, projects: Projects, claude: ClaudeProjects, files: Files, computers: Computers,
 };
-const MORE = { threads: ["threads", "See all"], day: ["calendar", "Open calendar"], calendar: ["calendar", "See all"], week: ["calendar", "Open calendar"], files: ["files", "See all"] };
+const MORE = { threads: ["threads/all", "See all"], day: ["calendar", "Open calendar"], calendar: ["calendar", "See all"], week: ["calendar", "Open calendar"], files: ["files", "See all"] };
 /** These draw their own top line. */
 const OWN_HEAD = ["brief", "usage", "money", "water"];
 const WIDTH_NAMES = { 3: "Square", 4: "Small", 5: "Medium", 6: "Half", 7: "Wide", 8: "Large", 12: "Full" };

@@ -65,7 +65,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const toolName = (server: string, tool = "") => `mcp__${server.replace(/[^\w-]/g, "_")}${tool && `__${tool}`}`;
 
 /** Starts Claude with nothing from this computer: no settings, no built-in tools, and no saved thread. */
-async function start(prompt: AsyncIterable<SDKUserMessage>, stop: AbortController, more: Options = {}): Promise<Query> {
+export async function start(prompt: AsyncIterable<SDKUserMessage>, stop: AbortController, more: Options = {}): Promise<Query> {
   const tool = await findTool("claude");
   return query({
     prompt,

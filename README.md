@@ -9,7 +9,7 @@ One place for Claude and Codex on all your computers. Your threads, projects, fi
 ## What it does
 
 - **Projects**: one for each thing you work on, in the sidebar. A project has its own color, subagents, calendar, files and earnings, and a bar on top that shows where you are.
-- **Threads**: shows the Claude and Codex threads saved on your computers and carries them on, with the same history the desktop apps use. Allow or deny what they want to do.
+- **Threads**: shows the Claude and Codex threads saved on your computers and carries them on, with the same history the desktop apps use. Allow or deny what they want to do. Put a terminal or another chat next to one with Side by side.
 - **Subagents**: every project has an office with the helpers that work for it: what each one was asked, is doing now and answered, and a short guide to how they work. They are little figures, dressed for their job. They wander around on a break and go to a computer when there is work. Subagents you make in a project show up by themselves within a few seconds. The ones inside a claude.ai project run online and cannot be read from here, but they can report themselves, see [Online helpers](#online-helpers).
 - **Any AI in a tab**: the plus in a project opens the real page of Claude, Codex, ChatGPT, Gemini, Grok or any other AI with a website, signed in as you. Link a project to its page on Claude or Codex, and what you type on its overview is sent there as a new thread.
 - **Terminal**: Claude Code, the Codex CLI or a plain command line in the project's folder. It only works on the computer itself, not from your phone.

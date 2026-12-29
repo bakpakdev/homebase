@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
+import path from "node:path";
 import { getSessionMessages, getSubagentMessages, query, type Query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ask, emit, finish, note, putItem, runs, setState, addText, type Run } from "./live.ts";
 import type { Meter } from "./codex.ts";
 import { FILES } from "./files.ts";
-import { isTyped, tidyTitle } from "./threads.ts";
-import { findTool, toolEnv } from "./tools.ts";
-import { UserError, type Item, type Request, type SendOptions } from "./types.ts";
+import { start } from "./mail.ts";
+import { claudeHome, isTyped, tidyTitle } from "./threads.ts";
+import { findTool, toolEnv, withUsual } from "./tools.ts";
+import { UserError, type Item, type Model, type Request, type SendOptions } from "./types.ts";
 
 type Block = Record<string, any>;
 const short = (value: unknown, max = 4000) => {
@@ -96,6 +98,49 @@ export async function claudeHistory(id: string, subagent?: string): Promise<Item
   return claudeRows(entries).map((item) => (item.status === "running" ? { ...item, status: "done" as const } : item));
 }
 
+/** The model a thread used last. A reply carries on with it. */
+export async function claudeModel(id: string): Promise<string> {
+  const used = (await getSessionMessages(id)).filter((entry) => entry.type === "assistant" && !entry.parent_tool_use_id).map((entry) => String((entry.message as Block)?.model ?? ""));
+  return used.findLast((model) => model && !model.startsWith("<")) ?? "";
+}
+
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+const isEffort = (value: unknown): value is (typeof EFFORTS)[number] => (EFFORTS as readonly unknown[]).includes(value);
+
+/** The models of your plan, and which one you get without picking. Asks Claude nothing, so it uses nothing of the plan. */
+export async function claudeModels(): Promise<Model[]> {
+  const stop = new AbortController();
+  const limit = setTimeout(() => stop.abort(), 60_000);
+  async function* silence(): AsyncGenerator<SDKUserMessage> {
+    await new Promise((resolve) => stop.signal.addEventListener("abort", resolve));
+  }
+  try {
+    const [turn, own] = await Promise.all([
+      start(silence(), stop),
+      readFile(path.join(claudeHome(), "settings.json"), "utf8").then((text) => JSON.parse(text) as Block).catch((): Block => ({})),
+    ]);
+    const rows = await turn.supportedModels();
+    const wanted = toolEnv().ANTHROPIC_MODEL || own.env?.ANTHROPIC_MODEL || own.model;
+    const effort = toolEnv().CLAUDE_CODE_EFFORT_LEVEL || own.env?.CLAUDE_CODE_EFFORT_LEVEL || own.effortLevel;
+    const models: Model[] = [];
+    for (const row of rows.filter((item) => item.value !== "default")) {
+      const efforts = row.supportedEffortLevels;
+      // Claude marks the models it keeps out of its own short list, and knows how hard each one thinks by itself. Neither is in the types yet.
+      const { overflow } = row as { overflow?: boolean };
+      const usual = !efforts ? undefined : isEffort(effort) && efforts.includes(effort) ? effort
+        : await turn.setModel(row.value).then(() => (turn as unknown as { getSettings(): Promise<Block> }).getSettings()).then((now) => now.applied?.effort ?? undefined, () => undefined);
+      models.push({ id: row.value, name: row.displayName, note: row.description, full: row.resolvedModel, more: overflow, efforts, effort: usual });
+    }
+    return withUsual(
+      models,
+      wanted && wanted !== "default" ? String(wanted) : rows.find((row) => row.value === "default")?.resolvedModel ?? "",
+    );
+  } finally {
+    clearTimeout(limit);
+    stop.abort();
+  }
+}
+
 /** Messages for a running turn. Claude reads from it until it is closed. */
 class Inbox implements AsyncIterable<SDKUserMessage> {
   private waiting: SDKUserMessage[] = [];
@@ -183,6 +228,7 @@ export async function sendClaude(options: SendOptions): Promise<string> {
       cwd: options.cwd,
       ...(options.id ? { resume: id } : { sessionId: id }),
       ...(options.model ? { model: options.model } : {}),
+      ...(isEffort(options.effort) ? { effort: options.effort } : {}),
       ...(tool ? { pathToClaudeCodeExecutable: tool } : {}),
       permissionMode: options.mode === "edits" ? "acceptEdits" : options.mode === "plan" ? "plan" : "default",
       systemPrompt: { type: "preset", preset: "claude_code", ...(options.about ? { append: options.about } : {}) },
