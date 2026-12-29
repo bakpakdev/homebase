@@ -22,6 +22,7 @@ const { readSubagents, stateOf, summarize, workedIn } = await import("../server/
 const { justReads } = await import("../server/claude.ts");
 const { addLine, mergeWater, water } = await import("../server/water.ts");
 const { cleanMail } = await import("../server/mail.ts");
+const { withUsual } = await import("../server/tools.ts");
 const { fetchProceeds } = await import("../server/superwall.ts");
 const { addUp, checkStripeKey, together } = await import("../server/stripe.ts");
 const { engineAt } = await import("../web/engines.js" as string);
@@ -564,4 +565,41 @@ test("Stripe is added up without money it only moved, and joins Superwall day by
   assert.deepEqual(both.periods.month.apps.map((app) => app.name), ["A", "B"]);
   assert.throws(() => addUp([{ ...line("7", 0, 1, "charge"), currency: "eur" }] as never, { id: "x", name: "X" }, now), /EUR/);
   await assert.rejects(async () => checkStripeKey("sk_live_everything"));
+});
+
+test("the folder picker finds a folder by its words, and takes a full path", () => {
+  const places = ["shop", "blog", "notes", "site", "app", "tools", "old shop"].map((name) => ({ name, host: "a", root: `/Users/someone/code/${name}` }));
+  const names = (text: string) => board.findFolders(places, text).found.map((place: { name: string }) => place.name);
+  assert.equal(board.findFolders(places, "").found.length, 6);
+  assert.equal(board.findFolders(places, "").more, 1);
+  assert.deepEqual(names("shop old"), ["old shop"]);
+  assert.deepEqual(names("someone"), [], "the home folder itself is not something to find");
+  assert.equal(board.findFolders(places, " '/Users/someone/new thing/' ").path, "/Users/someone/new thing");
+  assert.equal(board.findFolders(places, "C:\\code\\").path, "C:\\code");
+  assert.equal(board.findFolders(places, "/Users/someone/code/shop").path, "", "a folder in the list is not shown twice");
+  assert.equal(board.shortPath("/Users/someone/code"), "~/code");
+});
+
+test("the model button names the model you really get", () => {
+  const list = [{ id: "opus", name: "Opus 9", full: "claude-opus-9" }, { id: "sonnet", name: "Sonnet 9", full: "claude-sonnet-9" }];
+  const usual = (wanted: string) => withUsual(list, wanted).find((model) => model.usual)?.name;
+  assert.equal(usual("sonnet"), "Sonnet 9");
+  assert.equal(usual("claude-opus-9[1m]"), "Opus 9");
+  assert.equal(usual("my-own-model"), "my-own-model");
+  assert.equal(usual(""), undefined);
+  const models = withUsual(list, "opus");
+  assert.equal(board.modelChoices(models, null).own.name, "Opus 9");
+  assert.equal(board.modelChoices(models, { model: "claude-sonnet-9" }).own.name, "Sonnet 9", "a thread goes on with its own model");
+  assert.equal(board.modelChoices(models, { model: "claude-old-1" }).own.name, "claude-old-1");
+  assert.equal(board.modelChoices(list, null).own.name, "Usual model", "an older Homebase does not say");
+});
+
+test("the effort shown is one the model can do", () => {
+  const model = { effort: "medium", efforts: ["low", "medium", "xhigh"] };
+  assert.equal(board.effortOf(model, "", null), "medium");
+  assert.equal(board.effortOf(model, "xhigh", { effort: "low" }), "xhigh");
+  assert.equal(board.effortOf(model, "", { effort: "low" }), "low", "a thread goes on as it did");
+  assert.equal(board.effortOf(model, "ultra", null), "medium");
+  assert.equal(board.effortOf({}, "low", null), "", "some models have no effort");
+  assert.equal(board.effortName("xhigh"), "Extra high");
 });

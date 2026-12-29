@@ -248,6 +248,36 @@ export function withPage({ groups, pins }, id, which, url) {
 /** Whether an address is a project's page, and not a chat or a start page. */
 export const isProjectPage = (which, url = "") => (which === "claude" ? /^https:\/\/claude\.ai\/(code\/)?projects?\/[\w-]{8,}/ : /^https:\/\/chatgpt\.com\/g\/g-p-[\w-]+\/project/).test(url);
 
+// ---- Picking a model and a folder
+
+/** The models to pick from, and which one is `own`: what you get without picking. That is your usual one, or in a thread the one it used `last`. */
+export function modelChoices(models, last) {
+  const own = last ? models.find((item) => last.model && [item.id, item.full].includes(last.model)) : models.find((item) => item.usual);
+  if (own) return { list: models, own };
+  // A model that is not in the list, or a computer with an older Homebase that does not say.
+  const other = { id: "", name: last ? last.model || "Same model" : "Usual model" };
+  return { list: [other, ...models], own: other };
+}
+
+const EFFORTS = { xhigh: "Extra high" };
+export const effortName = (id) => EFFORTS[id] ?? id[0].toUpperCase() + id.slice(1);
+/** How hard a model thinks: what you picked, else what the thread did last, else what the model does by itself. Only what this model can do. */
+export const effortOf = (model, picked, last) => [picked, last?.effort, model.effort].find((id) => id && model.efforts?.includes(id)) ?? "";
+
+/** The home folder as ~, so what is different about a path stays in sight. */
+export const shortPath = (root) => root.replace(/^(\/Users\/[^/]+|\/home\/[^/]+|[a-z]:\\Users\\[^\\]+)(?=[\\/]|$)/i, "~");
+
+/** The folders that fit what was typed, the first few only, and the path when a full one was typed. */
+export function findFolders(places, text, most = 6) {
+  const typed = text.trim().replace(/^(["'])(.*)\1$/, "$2");
+  const path = /^(\/|[a-z]:[\\/]|\\\\)./i.test(typed) ? typed.replace(/(?<=[^:\\/])[\\/]+$/, "") : "";
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  const named = (place) => words.every((word) => place.name.toLowerCase().includes(word));
+  const fits = places.filter((place) => (path ? place.root.toLowerCase().startsWith(path.toLowerCase()) : words.every((word) => `${place.name} ${shortPath(place.root)}`.toLowerCase().includes(word))))
+    .toSorted((a, b) => Number(named(b)) - Number(named(a)));
+  return { path: fits.some((place) => place.root === path) ? "" : path, found: fits.slice(0, most), more: Math.max(0, fits.length - most) };
+}
+
 // ---- Screens next to each other
 // A tab with several screens has `panes`: [{ id, hash, title, url }]. An empty hash is a screen you still have to pick.
 

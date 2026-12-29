@@ -2,6 +2,8 @@
 import { ago, api, attempt, Button, desktop, Disc, html, Icon, Mark, Popup, State, toast, upload, useEffect, useRef, useState } from "/ui.js";
 import { PageHead } from "/motion.js";
 import { takeDrop } from "/files.js";
+import { Choice, FolderPicker, ModelPicker } from "/picker.js";
+import { effortOf, modelChoices } from "/board.js";
 import { go, useEvents } from "/app.js";
 import { marked } from "/lib/marked";
 import DOMPurify from "/lib/purify";
@@ -57,7 +59,11 @@ export function Ask({ thread, request }) {
       <${Button} primary disabled=${sent} onClick=${() => answer(true)}>Allow<//></div></div>`;
 }
 
-const MODES = { ask: "Ask before changes", edits: "Allow file edits", plan: "Plan only" };
+const MODES = [
+  { id: "ask", name: "Ask before changes", note: "You allow or deny each one" },
+  { id: "edits", name: "Allow file edits", note: "Still asks before other things" },
+  { id: "plan", name: "Plan only", note: "Thinks it through, changes nothing" },
+];
 const drafts = new Map();
 /** Puts words in the box of a new thread, also when it is already open. */
 export function draft(text, project = "") {
@@ -72,14 +78,15 @@ async function lend(name, host) {
   return upload(new File([await file.blob()], name), host);
 }
 
-/** The message box. With `fresh` it starts a new thread, so it also asks where and with whom. */
-export function Composer({ app, thread, fresh, project, provider: wanted, first = "", onSent, running }) {
+/** The message box. With `fresh` it starts a new thread, so it also asks where and with whom. `last` is the model and effort a thread used last, which a reply carries on with. */
+export function Composer({ app, thread, fresh, project, provider: wanted, first = "", onSent, running, last }) {
   const key = thread?.id ?? `new:${project ?? ""}`;
   const saved = localStorage;
   const [text, setText] = useState(drafts.get(key) ?? first);
   const [provider, setProvider] = useState(thread?.provider ?? wanted ?? saved.provider ?? "claude");
   const [mode, setMode] = useState(saved.mode ?? "ask");
   const [model, setModel] = useState("");
+  const [effort, setEffort] = useState("");
   const [names, setNames] = useState([]);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
@@ -88,15 +95,19 @@ export function Composer({ app, thread, fresh, project, provider: wanted, first 
   const places = app.projects
     .toSorted((a, b) => near(b) - near(a))
     .filter((item) => !project || item.key === project)
-    .flatMap((item) => item.places.filter((place) => place.ready).map((place) => ({ ...place, name: item.name, near: near(item), value: `${place.host}|${place.root}` })));
+    .flatMap((item) => item.places.filter((place) => place.ready).map((place) => ({ ...place, name: item.name, near: near(item) })));
   const [where, setWhere] = useState(null);
   // In a section, its own project on the other computer comes before another project here.
   const ours = places.filter((place) => place.near);
-  const chosen = where ?? ((ours.length ? ours : places).find((place) => place.host === app.me.id) ?? ours[0] ?? places[0])?.value ?? "other";
-  const [folder, setFolder] = useState("");
-  const host = thread?.host ?? (chosen === "other" ? app.me.id : chosen.split("|")[0]);
+  const chosen = where ?? (ours.length ? ours : places).find((place) => place.host === app.me.id) ?? ours[0] ?? places[0] ?? null;
+  const host = thread?.host ?? chosen?.host ?? app.me.id;
   const models = app.hosts.find((item) => item.id === host)?.models?.[provider] ?? [];
+  const { list: choices, own } = modelChoices(models, thread ? (last ?? {}) : null);
+  const picked = choices.find((item) => item.id === model) ?? own;
+  // Nothing is sent for what it does by itself, so your own settings keep counting.
+  const asked = effortOf({ ...picked, effort: "" }, effort, last);
   const box = useRef(null);
+  const picker = useRef(null);
   useEffect(() => {
     drafts.set(key, text);
     if (box.current) { box.current.style.height = "auto"; box.current.style.height = `${Math.min(box.current.scrollHeight, 280)}px`; }
@@ -111,11 +122,12 @@ export function Composer({ app, thread, fresh, project, provider: wanted, first 
 
   const send = async () => {
     if (busy || (!text.trim() && !names.length)) return;
+    if (!thread && !chosen) return picker.current.click();
     setBusy(true);
     const files = host === app.me.id ? names : await attempt(() => Promise.all(names.map((name) => lend(name, host))));
     if (!files) return setBusy(false);
-    const cwd = thread ? undefined : chosen === "other" ? folder : chosen.slice(chosen.indexOf("|") + 1);
-    const result = await attempt(() => api("/api/send", { provider, id: thread?.id ?? null, cwd, text, files, mode, model }, host));
+    const cwd = thread ? undefined : chosen.root;
+    const result = await attempt(() => api("/api/send", { provider, id: thread?.id ?? null, cwd, text, files, mode, model: picked === own ? "" : picked.id, effort: asked }, host));
     setBusy(false);
     if (!result) return;
     setText("");
@@ -133,24 +145,16 @@ export function Composer({ app, thread, fresh, project, provider: wanted, first 
         onKeyDown=${(event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); } }}></textarea>
       ${names.length > 0 && html`<div class="chips">${names.map((name) => html`<button type="button" class="chip" key=${name} title="Remove" onClick=${() => setNames(names.filter((item) => item !== name))}>
         <${Icon} name="file" /><span>${name}</span><${Icon} name="close" size=${12} /></button>`)}</div>`}
-      ${fresh && chosen === "other" && html`<input class="folder" aria-label="Folder" placeholder="Full path of the project folder" value=${folder} onInput=${(event) => setFolder(event.target.value)} />`}
-      <div class="controls">
+      <div class="controls"><div class="options">
         <label class="button quiet square" title="Add files"><${Icon} name="clip" /><input type="file" multiple hidden aria-label="Add files" onChange=${async (event) => {
           for (const file of [...event.target.files]) { const name = await attempt(() => upload(file)); if (name) add([name]); } event.target.value = ""; }} /></label>
         ${fresh && html`
           <div class="switch" role="group" aria-label="Assistant">${["claude", "codex"].map((id) => html`<button type="button" key=${id} aria-pressed=${provider === id}
             onClick=${() => { setProvider(id); setModel(""); saved.provider = id; }}>${id === "claude" ? "Claude" : "Codex"}</button>`)}</div>
-          <select aria-label="Project" value=${chosen} onChange=${async (event) => {
-            const { value } = event.target;
-            setWhere(value);
-            if (value === "other" && desktop) setFolder((await desktop.pickFolder()) ?? "");
-          }}>${places.map((place) => html`<option key=${place.value} value=${place.value}>${place.name}${app.hosts.length > 1 ? ` on ${place.hostName}` : ""}</option>`)}
-            <option value="other">Another folder</option></select>`}
-        <select aria-label="What it may do" value=${mode} onChange=${(event) => { setMode(event.target.value); saved.mode = event.target.value; }}>
-          ${Object.entries(MODES).map(([id, label]) => html`<option key=${id} value=${id}>${label}</option>`)}</select>
-        ${models.length > 0 && html`<select aria-label="Model" value=${model} onChange=${(event) => setModel(event.target.value)}>
-          <option value="">Usual model</option>${models.map((item) => html`<option key=${item.id} value=${item.id}>${item.name}</option>`)}</select>`}
-        <span class="space"></span>
+          <${FolderPicker} places=${places} value=${chosen} onPick=${(place) => { setWhere(place); box.current?.focus(); }} many=${app.hosts.length > 1} me=${app.me.id} button=${picker} />`}
+        <${Choice} name="What it may do" options=${MODES} value=${mode} onPick=${(id) => { setMode(id); saved.mode = id; }} />
+        ${models.length > 0 && html`<${ModelPicker} models=${choices} value=${picked} onPick=${setModel} effort=${effortOf(picked, effort, last)} chosen=${!!effort && asked === effort} onEffort=${setEffort} />`}
+        </div>
         ${running && html`<${Button} icon="stop" label="Stop" onClick=${() => attempt(() => api("/api/stop", { id: thread.id }, thread.host))} />`}
         <button class="button primary square" aria-label="Send" title="Send" disabled=${busy || (!text.trim() && !names.length)}><${Icon} name="send" /></button>
       </div>
@@ -178,10 +182,12 @@ export function useConversation(app, { host, id, provider, thread }) {
   }, [items]);
   const [live, setLive] = useState({ state: "idle", request: null });
   const [problem, setProblem] = useState("");
+  const [last, setLast] = useState(null);
   const load = async () => {
     try {
       const data = await api(`/api/thread?provider=${provider}&id=${id}`, undefined, host === app.me.id ? undefined : host);
       setItems(data.items);
+      setLast(data.last ?? null);
       setLive({ state: data.state, request: data.request });
       setProblem("");
     } catch (error) { setProblem(error.message); }
@@ -201,11 +207,11 @@ export function useConversation(app, { host, id, provider, thread }) {
       });
     if (event.type === "delta") setItems((old) => (old ?? []).map((item) => (item.id === event.itemId ? { ...item, text: item.text + event.text } : item)));
   });
-  return { items, live, problem };
+  return { items, live, problem, last };
 }
 
 export function ThreadView({ app, host, id, provider, thread }) {
-  const { items, live, problem } = useConversation(app, { host, id, provider, thread });
+  const { items, live, problem, last } = useConversation(app, { host, id, provider, thread });
   const [memory, setMemory] = useState(null);
   const [limit, setLimit] = useState(150);
   const end = useRef(null);
@@ -243,7 +249,7 @@ export function ThreadView({ app, host, id, provider, thread }) {
         ${!running && thread?.elsewhere && thread.state === "working" && html`<p class="note">Also active in another app</p>`}
         ${known.hasFolder === false && html`<p class="note">This thread is from your other computer. To carry it on here, put the project at ${known.cwd}</p>`}
       </div>
-      <div class="foot"><${Composer} app=${app} thread=${here} running=${running} onSent=${() => (stick.current = true)} /></div>
+      <div class="foot"><${Composer} app=${app} thread=${here} running=${running} last=${last} onSent=${() => (stick.current = true)} /></div>
       <div ref=${end}></div>
       ${memory && html`<${Popup} title="Memory" wide onClose=${() => setMemory(null)}><${MemoryFiles} files=${memory} /><//>`}
     </main>`;

@@ -1,6 +1,7 @@
 // The terminal: Claude, Codex or an ordinary command line, in the folder of the project you are in.
 import { api, attempt, Button, html, Icon, useEffect, useRef, useState } from "/ui.js";
 import { PageHead } from "/motion.js";
+import { FolderPicker } from "/picker.js";
 import { Terminal } from "/lib/xterm";
 import { FitAddon } from "/lib/fit";
 
@@ -51,7 +52,9 @@ const Box = ({ item, onClose }) => html`<section class="shell-box"><header><${Ic
   <${Button} quiet onClick=${onClose}>End<//></header><${Screen} key=${item.id} id=${item.id} /></section>`;
 
 /** Folders of these projects that are on this computer. */
-const foldersOf = (app) => app.projects.flatMap((project) => project.places.filter((place) => place.host === app.me.id && place.ready).map((place) => ({ name: project.name, root: place.root })));
+const foldersOf = (app) => app.projects.flatMap((project) => project.places.filter((place) => place.host === app.me.id && place.ready).map((place) => ({ ...place, name: project.name })));
+/** Where a terminal starts when you pick nothing. The server fills in the path. */
+const homeOf = (app) => ({ name: "Home folder", host: app.me.id, root: "" });
 const begin = (run, cwd) => attempt(() => api("/api/terminal", { run, cwd }));
 const read = (setProblem) => api("/api/terminal").then((data) => data.terminals, (error) => { setProblem(error.message); return null; });
 
@@ -87,7 +90,8 @@ export function TerminalTab({ app, run, tab }) {
   const end = async () => { await attempt(() => api("/api/terminal/close", { id: item.id })); keep(null); setAsk(true); };
   if (item) return html`<main class="page terminal"><${Box} item=${item} onClose=${end} /></main>`;
   return html`<main class="page terminal">${problem ? html`<section class="card"><p>${problem}</p></section>`
-    : ask && html`<section class="card"><header><h2>Start ${RUNS[run][0]} in</h2></header><div class="choices">${(folders.length ? folders : [{ name: "Your home folder", root: "" }]).map((place, i) => html`
+    : ask && html`<section class="card"><header><h2>Start ${RUNS[run][0]} in</h2>
+        <${FolderPicker} places=${[homeOf(app), ...folders]} onPick=${(place) => start(place.root)} me=${app.me.id} /></header><div class="choices">${(folders.length ? folders.slice(0, 6) : [homeOf(app)]).map((place, i) => html`
         <button type="button" class="tile" key=${place.root} style=${{ "--i": i }} onClick=${() => start(place.root)}><${Icon} name="folder" size=${20} /><span><strong>${place.name}</strong><small>${place.root}</small></span></button>`)}</div></section>`}</main>`;
 }
 
@@ -96,13 +100,13 @@ export function TerminalView({ app }) {
   const folders = foldersOf(app);
   const [list, setList] = useState(null);
   const [at, setAt] = useState(null);
-  const [folder, setFolder] = useState("");
+  const [folder, setFolder] = useState(() => homeOf(app));
   const [problem, setProblem] = useState("");
   const load = () => read(setProblem).then((next) => next && setList(next));
   useEffect(() => { load(); }, []);
   const open = list?.find((item) => item.id === at) ?? list?.at(-1);
-  const start = async (run) => { const made = await begin(run, folder); if (made) { setAt(made.id); load(); } };
-  const where = html`<select aria-label="Folder" value=${folder} onChange=${(event) => setFolder(event.target.value)}><option value="">Home folder</option>${folders.map((place) => html`<option key=${place.root} value=${place.root}>${place.name}</option>`)}</select>`;
+  const start = async (run) => { const made = await begin(run, folder.root); if (made) { setAt(made.id); load(); } };
+  const where = html`<${FolderPicker} places=${[homeOf(app), ...folders]} value=${folder} onPick=${setFolder} me=${app.me.id} />`;
   return html`<main class="page terminal">
     <${PageHead} app=${app} title="Terminal">${list?.length > 0 && html`${where}${Object.entries(RUNS).map(([run, [name, icon]]) => html`<${Button} key=${run} icon=${icon} onClick=${() => start(run)}>${name}<//>`)}`}<//>
     ${problem && html`<section class="card"><p>${problem}</p></section>`}
