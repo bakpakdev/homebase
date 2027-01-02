@@ -684,3 +684,49 @@ test("a project you arranged yourself gets its to-dos once", () => {
   const saved = store.cleanSettings({ groups: [group] }, store.settings).groups[0]!;
   assert.deepEqual([saved.todos, saved.cards!.find((card) => card.id === "todos")!.shown], [false, false]);
 });
+
+test("the simulator picks an iPhone that is free and that you can type on", async () => {
+  const { readPhones, usualPhone, buildErrors } = await import("../server/simulator.ts");
+  const one = (udid: string, name: string, state = "Shutdown") => ({ udid, name, state, isAvailable: true });
+  const phones = readPhones(JSON.stringify({ devices: {
+    "com.apple.CoreSimulator.SimRuntime.iOS-26-4": [one("a", "iPhone 17 Pro", "Booted")],
+    "com.apple.CoreSimulator.SimRuntime.iOS-26-5": [one("t", "iPad Air"), one("b", "iPhone 17"), one("c", "iPhone 17 Pro")],
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-0": [one("d", "iPhone 18 Pro")],
+    "com.apple.CoreSimulator.SimRuntime.watchOS-27-0": [one("w", "Apple Watch")],
+  } }));
+  assert.deepEqual(phones.map((phone) => phone.id), ["d", "b", "c", "t", "a"]);
+  assert.equal(usualPhone(phones)?.id, "c");
+  assert.equal(usualPhone(phones, "d")?.id, "d");
+  assert.equal(usualPhone([]), undefined);
+  assert.deepEqual(buildErrors("note: hi\n/Users/x/app/Home.swift:12:5: error: cannot find 'foo' in scope\n/Users/x/app/Home.swift:12:5: error: cannot find 'foo' in scope\n"), ["Home.swift:12:5: error: cannot find 'foo' in scope"]);
+});
+
+test("the simulator's page gets through without the sign-in, and with the right address", async () => {
+  const { createServer, request: ask } = await import("node:http");
+  const { passPage, passSocket } = await import("../server/simulator.ts");
+  const seen: Record<string, unknown>[] = [];
+  const sim = createServer((request, response) => {
+    seen.push(request.headers);
+    response.writeHead(200, { "content-type": "text/html", "set-cookie": "x=1", "x-frame-options": "DENY" }).end(`<p>${request.headers.host}</p>`);
+  });
+  sim.on("upgrade", (request, socket) => { seen.push(request.headers); socket.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"); socket.pipe(socket); });
+  const listen = (server: ReturnType<typeof createServer>) => new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)));
+  const to = { host: "127.0.0.1", port: await listen(sim) };
+  const door = createServer((request, response) => passPage(request, response, to, "http://127.0.0.1:1"));
+  door.on("upgrade", (request, socket, head) => passSocket(request, socket, head, to));
+  const port = await listen(door);
+  try {
+    const answer = await fetch(`http://127.0.0.1:${port}/`, { headers: { cookie: "homebase=secret", authorization: "Bearer secret" } });
+    assert.equal(await answer.text(), `<p>127.0.0.1:${port}</p>`);
+    assert.equal(answer.headers.get("set-cookie"), null);
+    assert.equal(answer.headers.get("x-frame-options"), null);
+    assert.match(answer.headers.get("content-security-policy")!, /frame-ancestors http:\/\/127\.0\.0\.1:1/);
+    const echo = await new Promise<string>((resolve, reject) => {
+      const call = ask({ host: "127.0.0.1", port, headers: { connection: "Upgrade", upgrade: "websocket", cookie: "homebase=secret", origin: `http://127.0.0.1:${port}` } });
+      call.on("upgrade", (_answer, socket) => { socket.once("data", (data: Buffer) => { socket.destroy(); resolve(String(data)); }); socket.write("tap"); }).on("error", reject).end();
+    });
+    assert.equal(echo, "tap");
+    for (const headers of seen) { assert.equal(headers.cookie, undefined); assert.equal(headers.authorization, undefined); assert.equal(headers.host, `127.0.0.1:${to.port}`); }
+    assert.equal(seen[1]!.origin, `http://127.0.0.1:${to.port}`);
+  } finally { sim.closeAllConnections(); door.closeAllConnections(); sim.close(); door.close(); }
+});

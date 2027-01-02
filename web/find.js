@@ -4,7 +4,7 @@ import { earning } from "/board.js";
 import { go } from "/app.js";
 import { begin } from "/handoff.js";
 
-const PAGES = [["Home", "home", "home"], ["Threads", "threads", "chat"], ["Terminal", "terminal", "prompt"], ["Calendar", "calendar", "calendar"], ["Files", "files", "file"], ["Claude", "claude", "arrow"], ["Codex", "codex", "arrow"], ["Proceeds", "proceeds", "chart"]];
+const PAGES = [["Home", "home", "home"], ["Threads", "threads", "chat"], ["Terminal", "terminal", "prompt"], ["Calendar", "calendar", "calendar"], ["Files", "files", "file"], ["Simulator", "simulator", "phone"], ["Claude", "claude", "arrow"], ["Codex", "codex", "arrow"], ["Proceeds", "proceeds", "chart"]];
 export const FIND_KEY = navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K";
 
 export function Finder({ app, onClose }) {

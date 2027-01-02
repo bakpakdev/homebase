@@ -392,6 +392,12 @@ pre { max-height: 360px; overflow: auto; padding: 12px; border-radius: 8px; back
 .card .composer { margin-bottom: 12px; } .card[data-card="start"] .composer { margin: 0; }
 .rename { display: flex; gap: 8px; flex: 1; }
 
+/* The iPhone simulator */
+.sim > header { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 16px 8px 8px; } .sim > header select { min-height: 36px; max-width: 320px; min-width: 0; padding: 0 8px 0 12px; border: 0; border-radius: 12px; background: var(--card); } .sim > header small { flex: 1; min-width: 0; color: var(--soft); }
+.sim iframe { flex: 1; min-height: 0; width: calc(100% - 8px); border: 0; border-radius: 20px; background: var(--card); } .sim-note { flex: none; margin: 0; padding: 8px 16px; color: var(--soft); font-size: 13px; }
+.sim-off { flex: 1; display: grid; place-content: center; justify-items: center; gap: 16px; margin: 0 8px 8px 0; padding: 24px; border-radius: 20px; background: var(--card); color: var(--soft); text-align: center; } .sim-off p { margin: 0; max-width: 420px; overflow-wrap: anywhere; }
+.sim-error { flex: none; max-height: 30%; overflow: auto; margin: 0 8px 8px 0; padding: 12px 16px; border-radius: 16px; background: var(--card); } .sim-error pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: var(--soft); }
+
 /* Real Claude and Codex pages */
 .stage > .web { display: flex; flex-direction: column; overflow: hidden; }
 .panes { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(var(--across, 1), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 8px; padding: 0 8px 8px 0; }

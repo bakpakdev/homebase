@@ -1,6 +1,6 @@
 // The frame around every screen: sign-in, the sidebar, and which screen is open.
 import { api, attempt, Button, count, desktop, html, Icon, render, toast, Toasts, useEffect, useRef, useState } from "/ui.js";
-import { colorOf, earning, groupProjects, isProjectPage, mergeEvents, mergeMail, isDesk, mergeThreads, narrow, readHash, withPage, withProjects } from "/board.js";
+import { colorOf, earning, groupProjects, isProjectPage, mergeEvents, mergeMail, isDesk, mergeThreads, narrow, phoneHost, readHash, withPage, withProjects } from "/board.js";
 import { Home } from "/home.js";
 import { Opening, Tips } from "/motion.js";
 import { ProceedsView } from "/proceeds.js";
@@ -16,6 +16,7 @@ import { SectionList, SectionPopup, Chooser, describe, ProjectBar, useTabs, Whic
 import { engineAt, engineHash, isWeb } from "/engines.js";
 import { pageOf, takeHand } from "/handoff.js";
 import { RUNS, TerminalTab, TerminalView } from "/terminal.js";
+import { SimulatorView } from "/simulator.js";
 import { Finder } from "/find.js";
 import { Setup, setupSteps } from "/setup.js";
 import { Customize } from "/customize.js";
@@ -211,7 +212,8 @@ function Shell({ onSignOut }) {
           ${/* A project has its own pages on top. */ !section && html`${link("threads", "chat", "Threads")}
           ${link("calendar", "calendar", "Calendar")}
           ${earning(app) && link("proceeds", "chart", "Proceeds")}
-          ${link("files", "file", "Files")}`}
+          ${link("files", "file", "Files")}
+          ${phoneHost(app.hosts, app.me.id) && link("simulator", "phone", "Simulator")}`}
           <button class="nav" aria-label="Customize" ...${tip("Customize")} onClick=${() => setPopup("customize")}><${Icon} name="sliders" size=${18} /><span>Customize</span></button>
         </div>
         <${SectionList} app=${app} tabs=${tabs} tip=${tip} />
@@ -249,6 +251,7 @@ function Screen({ app, view, tab, place: { name, args } }) {
   if (name === "threads") return args[0] === "all" ? html`<${ThreadList} app=${view} />` : html`<${NewThread} app=${app} />`;
   if (name === "subagents") return app.section ? html`<${SubagentsView} app=${view} />` : html`<${WhichProject} app=${app} />`;
   if (name === "terminal") return RUNS[args[0]] ? html`<${TerminalTab} key=${tab} app=${view} run=${args[0]} tab=${tab} />` : html`<${TerminalView} app=${view} />`;
+  if (name === "simulator") return html`<${SimulatorView} app=${view} />`;
   if (name === "calendar") return html`<${CalendarView} app=${view} />`;
   if (name === "proceeds") return html`<${ProceedsView} app=${view} />`;
   if (name === "project") return html`<${ProjectView} key=${args[0]} app=${app} id=${args[0]} />`;

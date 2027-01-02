@@ -219,13 +219,16 @@ export function moveTab(tabs, id, before) {
 }
 
 /** The pages every project has, in order: address, name and icon. The other tabs are the ones you open with the plus. */
-export const ownTabs = (group, earns = false) => [
+export const ownTabs = (group, earns = false, phone = false) => [
   [`#/section/${group.id}`, "Overview", "layers"],
   [`#/subagents/${group.id}`, "Subagents", "branch"],
   ["#/calendar", "Calendar", "calendar"],
   ...(earns ? [["#/proceeds", "Proceeds", "chart"]] : []),
   ["#/files", "Files", "file"],
+  ...(phone ? [["#/simulator", "Simulator", "phone"]] : []),
 ];
+/** The computer that runs the iPhone simulator: this one, or else a Mac you linked. */
+export const phoneHost = (hosts, me) => { const macs = hosts.filter((host) => host.simulator || host.platform === "darwin"); return macs.find((host) => host.id === me) ?? macs.find((host) => host.online) ?? macs[0]; };
 
 /** The same address once more, for a second tab with the same AI. A number at the end tells them apart. */
 export function another(list, hash) {

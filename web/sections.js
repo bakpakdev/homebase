@@ -1,7 +1,7 @@
 // Your projects: the bar on top of each with its tabs, their places in the sidebar, and the popup that makes or changes one.
 // The code calls a project a section, because "projects" in the settings are the folders in it.
 import { attempt, toast, Button, desktop, Disc, html, Icon, Popup, State, useEffect, useRef, useState } from "/ui.js";
-import { addPane, another, closePane, closeTab, colorOf, COLORS, earnersOf, isWork, MOST, moveTab, openTab, ownTabs, readHash, setPane, tabSection, withPage } from "/board.js";
+import { addPane, another, closePane, closeTab, colorOf, COLORS, earnersOf, isWork, MOST, moveTab, openTab, ownTabs, phoneHost, readHash, setPane, tabSection, withPage } from "/board.js";
 import { PageHead } from "/motion.js";
 import { ENGINES, engineAt, engineHash } from "/engines.js";
 import { pageOf } from "/handoff.js";
@@ -111,8 +111,8 @@ export function useTabs(board) {
   };
 }
 
-const NAMES = { threads: "Threads", subagents: "Subagents", calendar: "Calendar", files: "Files", claude: "Claude", codex: "Codex", proceeds: "Proceeds", terminal: "Terminal", open: "New tab", home: "Home" };
-const ICONS = { threads: "chat", subagents: "branch", thread: "chat", calendar: "calendar", files: "file", project: "folder", new: "plus", home: "home", section: "layers", proceeds: "chart", terminal: "prompt", open: "plus", claude: "claude", codex: "codex", ai: "spark" };
+const NAMES = { threads: "Threads", subagents: "Subagents", calendar: "Calendar", files: "Files", claude: "Claude", codex: "Codex", proceeds: "Proceeds", terminal: "Terminal", simulator: "Simulator", open: "New tab", home: "Home" };
+const ICONS = { threads: "chat", subagents: "branch", thread: "chat", calendar: "calendar", files: "file", project: "folder", new: "plus", home: "home", section: "layers", proceeds: "chart", terminal: "prompt", simulator: "phone", open: "plus", claude: "claude", codex: "codex", ai: "spark" };
 
 export function describe(tab, app) {
   if (tab.panes) return { label: tab.panes.map((pane) => describe(pane, app).label).join(", "), icon: "columns" };
@@ -137,7 +137,7 @@ export function ProjectBar({ app, tabs }) {
   const strip = useRef(null);
   const at = tabs.active?.id;
   const group = app.section;
-  const own = ownTabs(group, earnersOf(group, app.me.proceeds.periods?.month.apps ?? []).length > 0);
+  const own = ownTabs(group, earnersOf(group, app.me.proceeds.periods?.month.apps ?? []).length > 0, !!phoneHost(app.hosts, app.me.id));
   const others = tabs.here.filter((tab) => !own.some(([hash]) => hash === tab.hash));
   const busy = app.threads.some((thread) => thread.subagents.active && group.projects.includes(thread.project.key));
   useEffect(() => { strip.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [at, tabs.here.length]);
@@ -209,7 +209,7 @@ const EngineDisc = ({ id, name }) => html`<span class="disc big" data-provider=$
 export function Chooser({ app, tabs, onPick, beside }) {
   const { section } = app;
   const pick = (hash) => onPick(another(tabs.list, hash));
-  const pages = [...(section ? ownTabs(section, earnersOf(section, app.me.proceeds.periods?.month.apps ?? []).length > 0) : [["#/home", "Home", "home"], ["#/calendar", "Calendar", "calendar"], ["#/files", "Files", "file"]]), ["#/threads/all", "Threads", "chat"]].slice(beside ? 0 : -1);
+  const pages = [...(section ? ownTabs(section, earnersOf(section, app.me.proceeds.periods?.month.apps ?? []).length > 0, !!phoneHost(app.hosts, app.me.id)) : [["#/home", "Home", "home"], ["#/calendar", "Calendar", "calendar"], ["#/files", "Files", "file"], ...(phoneHost(app.hosts, app.me.id) ? [["#/simulator", "Simulator", "phone"]] : [])]), ["#/threads/all", "Threads", "chat"]].slice(beside ? 0 : -1);
   const tile = ([hash, name, icon, about], at) => html`<button type="button" class="tile" key=${hash} style=${{ "--i": at }} onClick=${() => onPick(hash)}>
       <span class="disc big" data-provider="home"><${Icon} name=${icon} size=${18} /></span><span><strong>${name}</strong>${about && html`<small>${about}</small>`}</span></button>`;
   const more = app.pins.filter((pin) => pin.url !== section?.pins[0]);

@@ -19,6 +19,7 @@ import {
   account, checkPassword, cleanSettings, config, createAccount, endSession, hasSession, isPeerSecret,
   DATA, saveConfig, saveSettings, settings, startSession, type Peer,
 } from "./store.ts";
+import { canSimulate, closeSimulator, openApp, passPage, passSocket, screenHere, simulatorState, startSimulator, stopBuild, stopSimulator } from "./simulator.ts";
 import { checkStripeKey, fetchStripe, StripeError, together } from "./stripe.ts";
 import { fetchProceeds, SuperwallError } from "./superwall.ts";
 import { accessToken, finishSignIn, signedIn, signOut, startSignIn } from "./superwall-account.ts";
@@ -37,6 +38,8 @@ import { UserError, type Answer, type CalendarEvent, type Made, type Mail, type 
 const { withProjects } = (await import("../web/board.js" as string)) as { withProjects: (groups: typeof settings.groups, projects: { key: string; name: string; hidden?: boolean }[], pins: typeof settings.pins) => typeof settings.groups };
 
 const PORT = Number(process.env.HOMEBASE_PORT) || 4777;
+/** The simulator's page comes from a door of its own, so it can never act as Homebase. */
+const SIM_PORT = PORT + 1;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = path.join(ROOT, "web");
 const COOKIE = "homebase";
@@ -293,6 +296,7 @@ async function here() {
     sync: config.sync,
     address: tailscaleAddress(),
     port: PORT,
+    simulator: canSimulate,
     threads: await threadsNow(),
     calendar,
     proceeds: { ...proceeds, superwall: !!proceedsSource(), signIn: approval && { url: approval.url, code: approval.code } },
@@ -609,6 +613,10 @@ const api: Record<string, Handler> = {
     emit({ type: "settings" });
     return { ok: true };
   },
+  "GET /api/simulator": async () => simulatorState(),
+  "POST /api/simulator": async (request) => { await startSimulator((await body(request)).id); return { ok: true }; },
+  "POST /api/simulator/app": async (request) => { await openApp((await body(request)).id); return { ok: true }; },
+  "POST /api/simulator/stop": async (request) => { await ((await body(request)).build === true ? stopBuild() : stopSimulator()); return { ok: true }; },
   "GET /api/terminal": async (request) => { onlyHere(request); return { terminals: listTerminals() }; },
   "POST /api/terminal": async (request) => { onlyHere(request); return { id: await openTerminal(await body(request)) }; },
   "POST /api/terminal/write": async (request) => { onlyHere(request); const { id, text } = await body(request); writeTerminal(id, text); return { ok: true }; },
@@ -742,12 +750,41 @@ function isOwnPage(request: IncomingMessage): boolean {
   return known && (!origin || origin === `http://${host}` || origin === `https://${host}`);
 }
 
+/** The same computer as the one this request went to, at another port. */
+const besides = (request: IncomingMessage, port: number) => `http://${(request.headers.host ?? "").replace(/:\d+$/, "")}:${port}`;
+
+/** Where the simulator is that may be shown to this request: on this computer, or on the Mac you linked. */
+function simulatorFor(request: IncomingMessage) {
+  if (!isOwnPage(request)) throw new UserError("Not allowed", 403);
+  const peer = isPeerSecret(bearerOf(request));
+  if (!peer && !hasSession(cookieOf(request))) throw new UserError("Sign in first", 401);
+  // Another website can open a socket or send a form without asking, so those must say where they come from.
+  if (!peer && (request.method !== "GET" || request.headers.upgrade) && !request.headers.origin) throw new UserError("Not allowed", 403);
+  const here = screenHere();
+  if (here) return here;
+  const mac = !peer && !canSimulate && config.peers.find((item) => peerState(item.id)?.simulator === true);
+  if (!mac || !account) throw new UserError("The simulator is off", 503);
+  const { hostname, port } = new URL(mac.url);
+  return { host: hostname, port: Number(port) + 1, secret: account.secret };
+}
+function startDoor(address: string): Server {
+  const door = createServer((request, response) => {
+    try { passPage(request, response, simulatorFor(request), besides(request, PORT)); }
+    catch (error) { response.writeHead(error instanceof UserError ? error.status : 500, { "content-type": "text/plain" }).end((error as Error).message); }
+  });
+  door.on("upgrade", (request, socket, head) => {
+    try { passSocket(request, socket, head, simulatorFor(request)); } catch { socket.destroy(); }
+  });
+  door.on("error", (error) => console.error(`Could not open the simulator's door: ${error.message}`));
+  return door.listen(SIM_PORT, address);
+}
+
 async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
   response.setHeader("x-content-type-options", "nosniff");
   response.setHeader("referrer-policy", "no-referrer");
   response.setHeader(
     "content-security-policy",
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" + (isOwnPage(request) ? `; frame-src ${besides(request, SIM_PORT)}` : ""),
   );
   if (!isOwnPage(request)) throw new UserError("Not allowed", 403);
   const url = new URL(request.url ?? "/", "http://homebase");
@@ -782,6 +819,7 @@ function serve(request: IncomingMessage, response: ServerResponse): void {
 }
 
 let wide: Server | null = null;
+let wideDoor: Server | null = null;
 let wideAt = "";
 /** Listens on the Tailscale address only, never on the home network, and only when you turned it on. */
 function listenWide(): void {
@@ -790,6 +828,9 @@ function listenWide(): void {
   wide?.close();
   wide?.closeAllConnections();
   wide = null;
+  wideDoor?.close();
+  wideDoor?.closeAllConnections();
+  wideDoor = null;
   if (!address) return;
   wideAt = address;
   const server = createServer(serve);
@@ -799,6 +840,7 @@ function listenWide(): void {
     if (wide === server) wide = null;
   });
   server.listen(PORT, address);
+  wideDoor = startDoor(address);
 }
 
 const main = createServer(serve);
@@ -810,6 +852,7 @@ main.listen(PORT, "127.0.0.1", () => {
   console.log(`Homebase is on http://127.0.0.1:${PORT}`);
   process.send?.("ready");
 });
+startDoor("127.0.0.1");
 listenWide();
 startPeers();
 
@@ -858,6 +901,7 @@ watch(FILES, () => emit({ type: "files" }));
 const quit = () => {
   for (const run of runs.values()) run.stop();
   closeTerminals();
+  closeSimulator();
   stopCodex();
   process.exit(0);
 };

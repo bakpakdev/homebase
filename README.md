@@ -22,6 +22,7 @@ One place for Claude and Codex on all your computers. Your threads, projects, fi
 - **See more**: everything new for all your projects and apps in one list.
 - **Important emails**: turn it on for a project, and its top widget says who wrote back and what they want, next to your next meetings. Claude looks through the Gmail connected to your Claude account every half hour. It can only read.
 - **Proceeds**: how your apps are doing and what they earned, per project. It shows up once you connect [Superwall](https://superwall.com) (sign in with your browser, or use a key) or [Stripe](https://stripe.com) (a key that can only read your balance, US dollars only). Homebase only reads.
+- **Simulator**: an iPhone inside Homebase. Click Simulator, and it turns on and shows up, ready to tap. Pick one of your Xcode projects and **Open app** builds it and opens it there. It needs a Mac with an Apple chip and Xcode, and shows on your other computers too while that Mac is awake. The screen comes through [serve-sim](https://github.com/EvanBacon/serve-sim).
 - **Home**: widgets you add, drag, resize, rename and take away. It starts with your day in short, what needs you and your week. Add the subagents of any project, usage of your plans, earnings, a glass of water that fills up as you use AI, and more. Change the name, colors, font and text size.
 - **Change this app**: tell Claude what you want different, and it edits the app's own code.
 
