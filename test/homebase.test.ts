@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -624,4 +624,63 @@ test("the Threads page keeps its list while something is open", () => {
   const projects = [{ key: "out", places: [{ host: "a", root: "/w/shop" }] }, { key: "in", places: [{ host: "a", root: "/w/shop/api" }] }];
   assert.equal(board.folderOf(projects, "/w/shop/api/src", "a").key, "in");
   assert.equal(board.folderOf(projects, "/w/shopping", "a"), null);
+});
+
+const todos = await import("../server/todos.ts");
+test("to-dos: yours and Claude's share one list, and a removed one never comes back", () => {
+  const mine = todos.addTodo("shop", "  Call the   printer ", 1000);
+  assert.equal(mine.text, "Call the printer");
+  assert.throws(() => todos.addTodo("shop", " "));
+  const found = { provider: "codex", id: "11111111-1111-4111-8111-111111111111", file: "", mtimeMs: 0, size: 9 } as const;
+  const chats = [{ found, title: "Launch", text: "", at: 9 }];
+  const open = todos.todos().filter((item) => item.group === "shop");
+  const answer = { add: [{ text: "call the printer!", chat: 1 }, { text: "Send the invoice", chat: 1 }, { text: "No such chat", chat: 7 }, { text: 5, chat: 1 }], done: [1, 99] };
+  assert.equal(todos.takeAnswer(answer, "shop", open, chats, 2000), true);
+  const [first, second, ...rest] = todos.todos();
+  assert.deepEqual([first!.done, first!.ended, second!.text, second!.by, second!.from?.title, rest.length], [true, "claude", "Send the invoice", "codex", "Launch", 0]);
+  todos.changeTodo(second!.id, { gone: true }, 3000);
+  assert.equal(todos.takeAnswer({ add: [{ text: "Send the invoice.", chat: 1 }], done: [] }, "shop", [], chats, 4000), false);
+  todos.changeTodo(first!.id, { done: false }, 3000);
+  assert.deepEqual(todos.todos().map((item) => [item.done, item.ended]), [[false, undefined]]);
+});
+
+test("to-dos from another computer: the newest change wins, and broken ones are left out", () => {
+  const now = Date.now();
+  const item = { id: "one", group: "blog", text: "Write", done: false, by: "you", at: now, changed: now };
+  assert.equal(todos.mergeTodos({ items: [item, { ...item, id: "../x" }, { ...item, id: "two", text: "" }, null], read: { "claude:abc": 50, "bad key": 3 } }), true);
+  assert.equal(todos.mergeTodos({ items: [{ ...item, text: "Older", changed: now - 1 }, item] }), false, "nothing new, so computers do not keep telling each other");
+  assert.equal(todos.mergeTodos({ items: [{ ...item, gone: true, changed: now + 1 }] }), true);
+  assert.deepEqual(todos.todos().filter((one) => one.group === "blog"), []);
+  assert.deepEqual([todos.todoBook().read["claude:abc"], todos.todoBook().read["bad key"]], [50, undefined]);
+  assert.equal(todos.mergeTodos(undefined), false);
+});
+
+test("only the new words of a chat are read for to-dos, and by one computer", async () => {
+  const file = path.join(home, "chat.jsonl");
+  const line = (type: string, content: unknown, more = {}) => `${JSON.stringify({ type, uuid: Math.random().toString(), message: { content }, ...more })}\n`;
+  const first = line("user", "Plan the launch") + line("assistant", [{ type: "text", text: "You still have to sign the form" }, { type: "tool_use", id: "t", name: "Bash", input: { command: "secret" } }]) + line("user", "A helper's words", { isSidechain: true });
+  writeFileSync(file, first);
+  const found = { provider: "claude" as const, id: "22222222-2222-4222-8222-222222222222", file, mtimeMs: Date.now(), size: Buffer.byteLength(first) };
+  const old = { ...found, id: "33333333-3333-4333-8333-333333333333", mtimeMs: 0 };
+  assert.deepEqual(todos.unread([found, old]).map((item) => item.id), [found.id]);
+  const read = await todos.newWords(found);
+  assert.equal(read.text, "Me: Plan the launch\n\nClaude: You still have to sign the form");
+  todos.markRead([{ found, at: read.at }]);
+  assert.deepEqual(todos.unread([found, old]), []);
+  const next = first + line("user", "Thanks");
+  writeFileSync(file, next);
+  assert.equal((await todos.newWords({ ...found, size: Buffer.byteLength(next) })).text, "Me: Thanks");
+  const other = { id: "a", ready: true, threads: ["x"] };
+  assert.deepEqual([todos.readsIt("b", "x", [other]), todos.readsIt("b", "y", [other]), todos.readsIt("b", "x", [{ ...other, ready: false }]), todos.readsIt("a", "x", [{ ...other, id: "b" }])], [false, true, true, true]);
+});
+
+test("a project you arranged yourself gets its to-dos once", () => {
+  const cards = [{ id: "brief", shown: true, width: 8 }, { id: "crew:abc", shown: true, width: 8 }, { id: "files", shown: false, width: 4 }];
+  const next = store.withTodos(cards);
+  assert.deepEqual(next.map((card) => card.id), ["brief", "crew:abc", "todos", "files"]);
+  const hid = next.map((card) => (card.id === "todos" ? { ...card, shown: false } : card));
+  assert.equal(store.withTodos(hid), hid);
+  const group = { id: "abc", name: "Shop", projects: [], pins: [], todos: false as const, cards: hid };
+  const saved = store.cleanSettings({ groups: [group] }, store.settings).groups[0]!;
+  assert.deepEqual([saved.todos, saved.cards!.find((card) => card.id === "todos")!.shown], [false, false]);
 });

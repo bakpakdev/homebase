@@ -2,6 +2,7 @@ import { networkInterfaces } from "node:os";
 import { adoptAccount, account, config, saveConfig, settings, saveSettings, cleanSettings, type Peer, type Settings } from "./store.ts";
 import { emit } from "./live.ts";
 import { pull, type Remote, type SyncIndex } from "./sync.ts";
+import { mergeTodos } from "./todos.ts";
 import { UserError } from "./types.ts";
 
 /** This computer's Tailscale address. Tailscale hands out 100.64.0.0 to 100.127.255.255. */
@@ -120,9 +121,11 @@ async function refresh(peer: Peer): Promise<void> {
     peer.name = state.name.slice(0, 60);
     saveConfig();
   }
+  mergeTodos(state.todos);
   const back = !states.has(peer.id);
   states.set(peer.id, state);
-  emit({ type: "board" });
+  // Marked as theirs, or the two computers would keep telling each other to look again.
+  emit({ type: "board", host: peer.id });
   if (back) void syncAll();
 }
 

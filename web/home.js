@@ -15,19 +15,20 @@ import { CrewCard } from "/subagents.js";
 import { ENGINES } from "/engines.js";
 import { hand, pageOf } from "/handoff.js";
 import { Water } from "/water.js";
+import { Todos } from "/todos.js";
 
 export const CARD_NAMES = {
   brief: "Your day in short", attention: "Needs you", week: "Your week", usage: "Claude and Codex usage", money: "Proceeds", day: "Schedule", water: "Water and tokens", threads: "Recent threads", team: "Your team",
-  calendar: "Calendar", start: "New thread", projects: "Folders", claude: "Claude projects", files: "Files", computers: "Computers",
+  calendar: "Calendar", start: "New thread", todos: "To-dos", projects: "Folders", claude: "Claude projects", files: "Files", computers: "Computers",
 };
 
 /** One line each, for the list of widgets you can add. */
 const ABOUT = {
   brief: "What matters right now, in a few sentences", attention: "Questions from Claude and Codex, ready to answer", week: "Your calendar, a week at a time", usage: "How much of each plan is left",
   money: "How your apps are doing, from Superwall or Stripe", day: "Today on one line", water: "Water and tokens used today", threads: "What you worked on last", team: "What each AI is doing on each computer", calendar: "A small month to look ahead",
-  start: "A message box for a thread on your computer", projects: "The folders you use with Claude and Codex", claude: "Your projects on claude.ai", files: "What you downloaded from any AI", computers: "Which computers are linked and awake",
+  start: "A message box for a thread on your computer", todos: "What you have to do, from you and from your chats", projects: "The folders you use with Claude and Codex", claude: "Your projects on claude.ai", files: "What you downloaded from any AI", computers: "Which computers are linked and awake",
 };
-const ICONS = { brief: "home", attention: "check", week: "calendar", usage: "chart", money: "chart", day: "clock", water: "drop", threads: "chat", team: "branch", calendar: "calendar", start: "plus", projects: "folder", claude: "arrow", files: "file", computers: "monitor" };
+const ICONS = { brief: "home", attention: "check", week: "calendar", usage: "chart", money: "chart", day: "clock", water: "drop", threads: "chat", team: "branch", calendar: "calendar", start: "plus", todos: "steps", projects: "folder", claude: "arrow", files: "file", computers: "monitor" };
 
 const NAMES = { claude: "Claude", codex: "Codex" };
 const threadLink = (thread) => `#/thread/${thread.host}/${thread.id}/${thread.provider}`;
@@ -240,7 +241,7 @@ const Files = ({ app }) => app.files.length
   : html`<p class="empty">Downloads from Claude and Codex land here</p>`;
 const CARDS = {
   brief: Brief, day: Day, attention: Attention, threads: Threads, team: Team, calendar: ({ app }) => html`<${Month} app=${app} small />`,
-  start: Start, usage: Squares, money: ({ app }) => html`<div class="gauges"><${Money} app=${app} /></div>`, week: WeekCard, water: Water, projects: Projects, claude: ClaudeProjects, files: Files, computers: Computers,
+  start: Start, usage: Squares, money: ({ app }) => html`<div class="gauges"><${Money} app=${app} /></div>`, week: WeekCard, water: Water, todos: Todos, projects: Projects, claude: ClaudeProjects, files: Files, computers: Computers,
 };
 const MORE = { threads: ["threads/all", "See all"], day: ["calendar", "Open calendar"], calendar: ["calendar", "See all"], week: ["calendar", "Open calendar"], files: ["files", "See all"] };
 /** These draw their own top line. */
@@ -255,7 +256,7 @@ const ONLY_HOME = ["water", "team", "computers", "projects", "claude"];
 /** What a project shows until you change it. */
 function usual({ section, me }) {
   const earns = earnersOf(section, me.proceeds.periods?.month.apps ?? []).length > 0;
-  return [["brief", 8], ["attention", 4], [`crew:${section.id}`, earns ? 8 : 12], ...(earns ? [["money", 4]] : []), ["day", 7], ["threads", 5]].map(([id, width]) => ({ id, width, shown: true }));
+  return [["brief", 8], ["attention", 4], [`crew:${section.id}`, earns ? 8 : 12], ...(earns ? [["money", 4]] : []), ["todos", 5], ["day", 7], ["threads", 12]].map(([id, width]) => ({ id, width, shown: true }));
 }
 
 /** Every widget of this page: the ones on it in their order, and then what you can still add. */

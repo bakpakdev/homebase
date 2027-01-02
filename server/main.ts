@@ -30,7 +30,11 @@ import { closeTerminal, closeTerminals, followTerminal, listTerminals, openTermi
 import { findAll, findThread, readThreads } from "./threads.ts";
 import { findTool } from "./tools.ts";
 import { addWater, readWater, saveWater, water, waterThreads } from "./water.ts";
+import { addTodo, changeTodo, lookForTodos, markRead, newWords, readsIt, todoBook, todos, unread, type Chat } from "./todos.ts";
 import { UserError, type Answer, type CalendarEvent, type Made, type Mail, type Mode, type Model, type OnlineHelper, type Period, type Proceeds, type Provider, type Sale, type Subagent, type Thread } from "./types.ts";
+
+/** The page's own rules for which folders a project has, so both agree. */
+const { withProjects } = (await import("../web/board.js" as string)) as { withProjects: (groups: typeof settings.groups, projects: { key: string; name: string; hidden?: boolean }[], pins: typeof settings.pins) => typeof settings.groups };
 
 const PORT = Number(process.env.HOMEBASE_PORT) || 4777;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -159,6 +163,50 @@ async function readMailNow(): Promise<void> {
   emit({ type: "board" });
 }
 
+/** A project's chats are looked through when they have been quiet for a minute, at most this often. */
+const TODO_MS = 5 * 60_000;
+const todoNext = new Map<string, number>();
+let todoProblem = "";
+async function readTodosNow(): Promise<void> {
+  if (!tools.claude.ready) return;
+  // Taking the widget away turns it off too.
+  const shows = (cards?: { id: string; shown: boolean }[]) => !cards || cards.some((card) => card.id === "todos" && card.shown);
+  const wanted = settings.groups.filter((group) => group.todos !== false && (shows(group.cards) || shows(settings.sections)) && Date.now() >= (todoNext.get(group.id) ?? 0));
+  if (!wanted.length) return;
+  const threads = new Map((await threadsNow()).map((thread) => [thread.id, thread]));
+  const projects = [...new Map([...threads.values()].map(({ project: { key, name } }) => [key, { key, name: settings.projects[key]?.name || name, hidden: settings.projects[key]?.hidden }])).values()];
+  const others = config.peers.flatMap((peer) => {
+    const other = peerState(peer.id) as { todos?: unknown; tools?: typeof tools; threads?: Thread[] } | null;
+    return other ? [{ id: peer.id, ready: !!other.todos && !!other.tools?.claude.ready, threads: (other.threads ?? []).map((thread) => thread.id) }] : [];
+  });
+  // Before the first look, each thread counts as the newest of its copies.
+  const files = [...new Map((await findAll()).toReversed().map((found) => [found.id, found])).values()].toReversed();
+  const waiting = unread(files).filter((found) => threads.get(found.id)?.state === "idle" && readsIt(config.id, found.id, others));
+  const full = withProjects(settings.groups, projects, settings.pins);
+  for (const { id, name } of wanted) {
+    const keys = full.find((group) => group.id === id)?.projects ?? [];
+    const chats: Chat[] = [];
+    const empty: { found: (typeof waiting)[number]; at: number }[] = [];
+    for (const found of waiting.filter((item) => keys.includes(threads.get(item.id)!.project.key))) {
+      if (chats.length === 4) break;
+      const { at, text } = await newWords(found);
+      if (text.length < 20) empty.push({ found, at }); else chats.push({ found, at, text, title: threads.get(found.id)!.title });
+    }
+    if (empty.length) markRead(empty);
+    if (!chats.length) continue;
+    try {
+      await lookForTodos({ id, name }, chats);
+      todoProblem = "";
+      todoNext.set(id, Date.now() + TODO_MS);
+    } catch (error) {
+      console.error(`To-dos of ${name}: ${(error as Error).message}`);
+      todoProblem = "Claude could not look through your chats just now. It tries again in a few minutes";
+      todoNext.set(id, Date.now() + 2 * TODO_MS);
+    }
+    emit({ type: "board" });
+  }
+}
+
 let codexMeters: Meter[] = [];
 let models: Record<Provider, Model[]> = {
   claude: [{ id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }],
@@ -254,6 +302,7 @@ async function here() {
     models,
     usage: [...claudeMeters, ...codexMeters],
     copies: syncStatus,
+    todos: todoBook(),
     settings,
   };
 }
@@ -384,9 +433,11 @@ const api: Record<string, Handler> = {
       me: config.id,
       username: account?.username,
       settings: pageSettings(),
+      todos: todos(),
+      todoProblem,
       hosts: [
-        { ...mine, settings: undefined, online: true },
-        ...config.peers.map((peer) => ({ threads: [], usage: [], ...peerState(peer.id), settings: undefined, id: peer.id, name: peer.name, url: peer.url, online: !!peerState(peer.id) })),
+        { ...mine, settings: undefined, todos: undefined, online: true },
+        ...config.peers.map((peer) => ({ threads: [], usage: [], ...peerState(peer.id), settings: undefined, todos: undefined, id: peer.id, name: peer.name, url: peer.url, online: !!peerState(peer.id) })),
       ],
     };
   },
@@ -407,6 +458,19 @@ const api: Record<string, Handler> = {
       items = [...items, ...run.items];
     }
     return { items, last, state: run?.state ?? "idle", request: run?.requests[0]?.request ?? null };
+  },
+  "POST /api/todos": async (request) => {
+    const { group, text } = await body(request);
+    if (!settings.groups.some((item) => item.id === group)) throw new UserError("Pick a project first");
+    const { id } = addTodo(group, text);
+    emit({ type: "board" });
+    return { id };
+  },
+  "POST /api/todo": async (request) => {
+    const { id, ...change } = await body(request);
+    changeTodo(id, change);
+    emit({ type: "board" });
+    return { ok: true };
   },
   "GET /api/water": async () => water(),
   /** For your other computers. Only the ids of threads and their numbers. */
@@ -787,6 +851,7 @@ every(60_000, async () => {
 });
 // On its own, because Claude can take a minute.
 every(5000, readMailNow);
+every(15_000, readTodosNow);
 watch(WEB, { recursive: true }, () => emit({ type: "reload" }));
 watch(FILES, () => emit({ type: "files" }));
 

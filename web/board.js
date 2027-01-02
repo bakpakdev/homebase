@@ -248,6 +248,14 @@ export function withPage({ groups, pins }, id, which, url) {
 /** Whether an address is a project's page, and not a chat or a start page. */
 export const isProjectPage = (which, url = "") => (which === "claude" ? /^https:\/\/claude\.ai\/(code\/)?projects?\/[\w-]{8,}/ : /^https:\/\/chatgpt\.com\/g\/g-p-[\w-]+\/project/).test(url);
 
+// ---- To-dos
+
+/** The lists of these projects as one: what is open, the newest first, and what is finished. */
+export function todosOf(todos, groups) {
+  const mine = todos.filter((item) => groups.some((group) => group.id === item.group));
+  return { open: mine.filter((item) => !item.done).toSorted((a, b) => b.at - a.at), done: mine.filter((item) => item.done).toSorted((a, b) => b.changed - a.changed) };
+}
+
 // ---- The Threads page
 // Everything on it has an address of its own, so opening a chat keeps the list in sight. A `seat` is that address
 // without its front: "" for something new, "all", "at/<computer>/<thread>/<who>" or "terminal/<id>".

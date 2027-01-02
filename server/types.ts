@@ -127,6 +127,25 @@ export interface Mail {
   url: string;
 }
 
+/** One thing to do in a project. */
+export interface Todo {
+  id: string;
+  /** The project it belongs to. */
+  group: string;
+  text: string;
+  done: boolean;
+  /** Who put it there: you, or a chat with one of them. */
+  by: "you" | Provider;
+  /** The chat it comes from. */
+  from?: { id: string; title: string };
+  /** When it was added and last changed, in milliseconds. */
+  at: number;
+  changed: number;
+  /** Set when Claude saw in a chat that it was finished. */
+  ended?: "claude";
+  gone?: true;
+}
+
 export type Period = "day" | "week" | "month";
 
 /** Numbers for one length of time, and for the same length just before it. */

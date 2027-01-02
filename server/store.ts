@@ -79,6 +79,8 @@ interface Group {
   words?: string;
   /** Set when it shows important emails: who or what to look for. Empty goes by the section's name. */
   mail?: string;
+  /** False when Claude may not add to-dos from its chats. */
+  todos?: false;
   /** Its own cards. Without them it has the same ones as Home. */
   cards?: Card[];
 }
@@ -102,6 +104,7 @@ const CARDS: Card[] = (
     ["water", 3, false],
     ["team", 5, false],
     ["files", 4, false],
+    ["todos", 5, false],
     ["threads", 7, false],
     ["projects", 4, false],
     ["claude", 4, false],
@@ -113,7 +116,7 @@ const CARDS: Card[] = (
 /** Raise this when the cards change so much that a saved arrangement no longer fits. */
 const HOME = 3;
 /** Raise this when there is a new kind of setting. */
-const FORMAT = 4;
+const FORMAT = 5;
 
 const defaults: Settings = {
   updatedAt: 0,
@@ -201,6 +204,12 @@ export function keepWater(cards: Card[], format: number): Card[] {
   const at = rest.findIndex((card) => card.id === "day");
   return rest.toSpliced(at < 0 ? rest.length : at + 1, 0, { id: "water", shown: true, width: 3, ...(old?.name && { name: old.name }) });
 }
+/** A project you arranged before there were to-dos gets them too, behind its subagents. */
+export function withTodos(cards: Card[]): Card[] {
+  if (cards.some((card) => card.id === "todos")) return cards;
+  const at = cards.findLastIndex((card) => card.shown && (card.id.startsWith("crew:") || card.id === "money"));
+  return cards.toSpliced(at < 0 ? cards.filter((card) => card.shown).length : at + 1, 0, { id: "todos", shown: true, width: 5 });
+}
 const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 
 /** Keeps only known settings with sane values, since they arrive from the page or another computer. */
@@ -233,6 +242,7 @@ export function cleanSettings(input: Partial<Settings>, base: Settings): Setting
       return {
         id: item.id, name: text(item.name, 60, "").trim() || "Project", projects: once(item.projects), pins: once(item.pins),
         ...(isColor(item.color) && { color: item.color }), ...(isCodexUrl(item.codex) && { codex: item.codex }), ...(Array.isArray(item.apps) && { apps }), ...(words && { words }), ...(typeof item.mail === "string" && { mail: item.mail.slice(0, 300).trim() }),
+        ...(item.todos === false && { todos: false as const }),
         ...(Array.isArray(item.cards) && { cards: cleanCards(item.cards) }),
       };
     });
@@ -282,6 +292,7 @@ export const isCodexUrl = (value: unknown): value is string => isPage(value, "ch
 const stored = readJson<Partial<Settings>>("settings.json") ?? {};
 if (stored.home !== HOME) delete stored.sections;
 if (stored.sections) stored.sections = keepWater(stored.sections, stored.format ?? 0);
+if ((stored.format ?? 0) < 5) for (const group of stored.groups ?? []) if (group.cards) group.cards = withTodos(group.cards);
 // The version before this one may have dropped a new setting from the other computer. A little older, it is fetched again.
 if (stored.updatedAt && (stored.format ?? 0) < FORMAT) stored.updatedAt -= 1;
 export let settings: Settings = cleanSettings(stored, defaults);
