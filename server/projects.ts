@@ -46,8 +46,8 @@ export async function projectOf(cwd: string): Promise<{ project: Project; exists
   if (await isFolder(main)) {
     for (let dir = main; ; dir = path.dirname(dir)) {
       if (await stat(path.join(dir, ".git")).catch(() => null)) {
-        root = dir;
-        const origin = originOf(await readFile(path.join(dir, ".git", "config"), "utf8").catch(() => ""));
+        root = await mainFolder(dir);
+        const origin = originOf(await readFile(path.join(root, ".git", "config"), "utf8").catch(() => ""));
         if (origin) key = `git:${remoteKey(origin)}`;
         break;
       }

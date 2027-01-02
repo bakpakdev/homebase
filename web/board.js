@@ -227,6 +227,11 @@ export const ownTabs = (group, earns = false, phone = false) => [
   ["#/files", "Files", "file"],
   ...(phone ? [["#/simulator", "Simulator", "phone"]] : []),
 ];
+/** The apps to pick from, this project's first. Of an app that is on the Mac more than once, only the main one, which comes first. */
+export function appsFor(apps, projects) {
+  const main = apps.filter((app, at) => apps.findIndex((one) => one.name === app.name && one.key === app.key) === at);
+  return projects ? [...main.filter((app) => projects.includes(app.key)), ...main.filter((app) => !projects.includes(app.key))] : main;
+}
 /** The computer that runs the iPhone simulator: this one, or else a Mac you linked. */
 export const phoneHost = (hosts, me) => { const macs = hosts.filter((host) => host.simulator || host.platform === "darwin"); return macs.find((host) => host.id === me) ?? macs.find((host) => host.online) ?? macs[0]; };
 

@@ -1,7 +1,7 @@
 // The iPhone simulator. It runs on a Mac, and its page from there is shown here, on every computer. server/simulator.ts does the work.
 import { api, attempt, Button, html, Icon, useEffect, useRef, useState } from "/ui.js";
 import { PageHead } from "/motion.js";
-import { phoneHost } from "/board.js";
+import { appsFor, phoneHost } from "/board.js";
 
 const NEEDS = {
   xcode: ["Xcode is missing", "Install Xcode from the App Store on your Mac. Apple's simulator is part of it"],
@@ -44,8 +44,7 @@ export function SimulatorView({ app }) {
   if (!state) return tell("Looking for your iPhones", failed || "One moment");
   if (state.need) return tell(...NEEDS[state.need]);
 
-  const mine = state.apps.filter((one) => !app.section || app.section.projects.includes(one.key));
-  const list = [...mine, ...state.apps.filter((one) => !mine.includes(one))];
+  const list = appsFor(state.apps, app.section?.projects);
   const chosen = list.find((one) => one.id === app_) ?? list[0];
   const phone = state.phones.find((one) => one.id === state.phone);
   const { job } = state;

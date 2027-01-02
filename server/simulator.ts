@@ -69,7 +69,7 @@ async function findApps(): Promise<PhoneApp[]> {
     const name = path.basename(file, ".xcodeproj");
     const { project } = await projectOf(folder);
     const space = path.join(folder, `${name}.xcworkspace`);
-    const copy = await stat(path.join(project.root, ".git")).then((one) => one.isFile(), () => false);
+    const copy = !`${folder}/`.startsWith(`${project.root}/`) || folder.includes("/.claude/worktrees/");
     return { id: ID(file), name, folder: folder.startsWith(home) ? `~${folder.slice(home.length)}` : folder, key: project.key, file: (await stat(space).catch(() => null)) ? space : file, copy };
   }));
   // A second copy of a project comes after the project itself.

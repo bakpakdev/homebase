@@ -730,3 +730,25 @@ test("the simulator's page gets through without the sign-in, and with the right 
     assert.equal(seen[1]!.origin, `http://127.0.0.1:${to.port}`);
   } finally { sim.closeAllConnections(); door.closeAllConnections(); sim.close(); door.close(); }
 });
+
+test("an app that is on the Mac more than once shows once, as the main one", async () => {
+  const { appsFor } = board;
+  const apps = [["a", "Soup", "git:soup"], ["b", "Garden", "git:garden"], ["c", "Soup", "git:soup"], ["d", "Soup", "git:other"]].map(([id, name, key]) => ({ id, name, key }));
+  const ids = (list: { id: string }[]) => list.map((app) => app.id).join("");
+  assert.equal(ids(appsFor(apps, undefined)), "abd");
+  assert.equal(ids(appsFor(apps, ["git:garden"])), "bad");
+});
+
+test("a folder inside a second copy of a project belongs to that project", async () => {
+  const { projectOf } = await import("../server/projects.ts");
+  const { mkdirSync, mkdtempSync, writeFileSync } = await import("node:fs");
+  const home = mkdtempSync(path.join(tmpdir(), "copies-"));
+  mkdirSync(path.join(home, "soup", ".git", "worktrees", "soup-two"), { recursive: true });
+  mkdirSync(path.join(home, "soup", "ios"));
+  mkdirSync(path.join(home, "soup-two", "ios"), { recursive: true });
+  writeFileSync(path.join(home, "soup", ".git", "config"), '[remote "origin"]\n\turl = https://github.com/example/soup.git\n');
+  writeFileSync(path.join(home, "soup-two", ".git"), `gitdir: ${path.join(home, "soup", ".git", "worktrees", "soup-two")}\n`);
+  const main = (await projectOf(path.join(home, "soup", "ios"))).project;
+  assert.equal(main.key, "git:github.com/example/soup");
+  assert.deepEqual((await projectOf(path.join(home, "soup-two", "ios"))).project, main);
+});
